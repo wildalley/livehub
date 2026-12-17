@@ -3166,3 +3166,9 @@ html[data-ui-mode="mobile"] body:has(.player-frame.is-fullscreen) .mobile-tabbar
 @media (max-width: 768px) {
   .stage-center .placeholder-hint { display: none; }
 }
+
+/* 宿主没有原生引擎（Android / Windows Tauri 版）：隐藏原生引擎设置与切换按钮 */
+html.no-native #nativeEngineSection,
+html.no-native #enableNativeQuickBtn {
+  display: none !important;
+}

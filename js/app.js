@@ -4808,6 +4808,13 @@
     renderQualityOptions(initialPlatform, []);
     loadWebFilters();
     loadNativeSettings();
+    // 宿主声明本平台没有原生引擎（Android / Windows 的 Tauri 版）：只用网页播放，隐藏引擎切换
+    if (embedParams.get('native') === '0') {
+      state.native.enabled = false;
+      state.native.unavailable = true;
+      document.documentElement.classList.add('no-native');
+      syncNativeSettingsUI();
+    }
     if (state.native.embedded) {
       var embedCore = (embedParams.get('core') || '').trim().replace(/\/+$/, '');
       if (/^https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/i.test(embedCore)) {
