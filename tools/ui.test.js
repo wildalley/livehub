@@ -41,8 +41,23 @@ test('layout is a compact top-nav aggregator without heavy backdrop blur', () =>
   assert.match(html, /class="app-header"/);
   assert.match(html, /class="spotlight-strip"/);
   assert.match(html, /class="live-grid"/);
-  assert.match(css, /\.live-grid\s*\{[^}]*repeat\(auto-fill, minmax\(196px, 1fr\)\)/);
+  assert.match(css, /\.live-grid\s*\{[^}]*repeat\(auto-fill, minmax\(224px, 1fr\)\)/);
   assert.doesNotMatch(css, /backdrop-filter\s*:/);
+});
+
+test('accent color follows the active platform and settings drawer is grouped into tabs', () => {
+  ['bilibili', 'douyu', 'huya', 'douyin'].forEach(function (platform) {
+    assert.match(css, new RegExp('html\\[data-platform="' + platform + '"\\]\\s*\\{[^}]*--plat:'));
+  });
+  assert.match(html, /setAttribute\('data-platform', plat\)/);
+  assert.match(app, /function syncAccentPlatform\(\)/);
+  assert.match(html, /id="drawerTabs"/);
+  ['appearance', 'playback', 'danmu', 'account', 'diag'].forEach(function (tab) {
+    assert.match(html, new RegExp('data-settings-tab="' + tab + '"'));
+    assert.match(html, new RegExp('data-settings-pane="' + tab + '"'));
+  });
+  assert.match(app, /function setSettingsTab\(tab\)/);
+  assert.doesNotMatch(html, /SIGNAL DECK|SAVED CHANNELS|WATCH HISTORY|VIDEO PIPELINE|LIVE CHAT|PREFERENCES/);
 });
 
 test('native libmpv playback is enabled by default without requiring external mpv', () => {

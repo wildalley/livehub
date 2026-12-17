@@ -718,8 +718,10 @@ function biliRoomFromApi(item) {
   var roomId = String(rawId == null ? '' : rawId).replace(/[^\d]/g, '');
   if (!roomId) return null;
   var areas = [];
-  var parent = stripHtmlText(item.parent_name || item.parent_area_name || '');
-  var area = stripHtmlText(item.area_name || item.cate_name || item.area || '');
+  var parent = stripHtmlText(item.parent_name || item.parent_area_name || item.area_v2_parent_name || '');
+  // 部分接口的 item.area 是数字分区 ID（如 4），不能直接当分区名展示
+  var areaText = typeof item.area === 'string' && !/^\d+$/.test(item.area) ? item.area : '';
+  var area = stripHtmlText(item.area_name || item.area_v2_name || item.cate_name || areaText || item.areaName || '');
   if (parent && parent !== '全部') areas.push(parent);
   if (area && areas.indexOf(area) < 0) areas.push(area);
   var anchorInfo = item.anchor_info && item.anchor_info.base_info;
@@ -1674,10 +1676,10 @@ function douyuRoomFromApi(item) {
     roomId: roomId,
     title: stripHtmlText(item.roomName || item.rn || item.title || item.name || ('直播间 ' + roomId)),
     anchor: stripHtmlText(item.nickName || item.nickname || item.nn || item.anchor || ''),
-    area: stripHtmlText(item.cateName || item.rs16 || item.area || item.gameName || ''),
+    area: stripHtmlText(item.cateName || item.c2name || item.gameName || (/^https?:/i.test(String(item.area || '')) ? '' : item.area) || ''),
     online: item.hot != null ? item.hot : (item.ol != null ? item.ol : (item.online != null ? item.online : '')),
     avatar: normalizeCoverUrl(item.avatar || item.av || item.owner_avatar || ''),
-    cover: normalizeCoverUrl(item.roomSrc || item.cover || item.pic || item.avatar || item.av || ''),
+    cover: normalizeCoverUrl(item.roomSrc || item.rs16 || item.rs1 || item.cover || item.pic || item.avatar || item.av || ''),
     live: item.isLive != null ? !!Number(item.isLive)
       : (item.showStatus != null ? Number(item.showStatus) === 1 : true)
   };

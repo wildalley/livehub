@@ -14,12 +14,12 @@
   };
 
   var PROFILE_META = {
-    low: { label: '低延迟', desc: '小缓存 · bilinear · 无后处理' },
-    balanced: { label: '均衡', desc: '硬解 + deband + 轻度锐化' },
-    quality: { label: '超清超分', desc: 'FSRCNNX x2 8-0-4-1 超分辨率' },
-    smooth: { label: '平滑补帧', desc: 'libmpv 时间插值 / 帧混合' },
-    anime: { label: '动画优化', desc: 'Anime4K 画质链' },
-    ultra: { label: '极致', desc: 'FSRCNNX HQ + 补帧' }
+    low: { label: '低延迟', desc: '最小缓存、不做后处理，适合性能较弱的电脑' },
+    balanced: { label: '均衡', desc: '硬件解码 + 去色带 + 轻度锐化，日常推荐' },
+    quality: { label: '超分', desc: 'FSRCNNX 2 倍超分，画面更清晰' },
+    smooth: { label: '补帧', desc: '时间插值补帧，动作更顺滑' },
+    anime: { label: '动画', desc: 'Anime4K 画质链，强化动画线条' },
+    ultra: { label: '极致', desc: '超分 + 补帧，建议独立显卡' }
   };
 
   var PROFILE_LABELS = {};
@@ -551,7 +551,10 @@
 
     var watchBtn = $('watchFavBtn');
     if (watchBtn) {
-      watchBtn.textContent = currentFav ? '已收藏' : '收藏直播间';
+      var watchLabel = watchBtn.querySelector('span');
+      if (watchLabel) watchLabel.textContent = currentFav ? '已收藏' : '收藏';
+      else watchBtn.textContent = currentFav ? '已收藏' : '收藏';
+      watchBtn.title = currentFav ? '取消收藏' : '收藏直播间';
       watchBtn.classList.toggle('is-active', currentFav);
       watchBtn.disabled = !state.roomId;
     }
@@ -707,9 +710,14 @@
 
     var top = createEl('div', 'live-card-top');
     top.appendChild(createPlatformPill(platform));
-    var onlineText = formatOnline(room.online);
-    if (onlineText) top.appendChild(createEl('span', 'online-pill', onlineText));
     media.appendChild(top);
+
+    var bottom = createEl('div', 'live-card-bottom');
+    var onlineText = formatOnline(room.online);
+    if (onlineText) bottom.appendChild(createEl('span', 'online-pill', onlineText));
+    var areaTag = String(room.area || '').split(' · ').pop();
+    if (areaTag) bottom.appendChild(createEl('span', 'live-card-area-tag', areaTag));
+    media.appendChild(bottom);
 
     var fav = createEl('button', 'live-card-fav');
     fav.type = 'button';
@@ -740,7 +748,6 @@
     copy.appendChild(createEl('h3', 'live-card-title', room.title || ('直播间 ' + roomId)));
     var meta = createEl('div', 'live-card-meta');
     if (room.anchor) meta.appendChild(createEl('span', 'live-card-anchor', room.anchor));
-    if (room.area) meta.appendChild(createEl('span', 'live-card-area', room.area));
     if (!meta.children.length) meta.appendChild(createEl('span', 'live-card-anchor', '房间 ' + roomId));
     copy.appendChild(meta);
     if (showAvatar) body.appendChild(copy);
@@ -764,8 +771,22 @@
   function renderSpotlight() {
     var favs = loadFavs();
     var recents = loadRecentRooms();
-    var room = state.featuredRoom || favs[0] || recents[0] || null;
+    // 横幅只展示当前平台的房间：热门第一 > 该平台收藏 > 该平台最近观看
+    var samePlatform = function (r) { return r && (r.platform || state.browsePlatform) === state.browsePlatform; };
+    var favPick = favs.filter(samePlatform)[0] || null;
+    var recentPick = recents.filter(samePlatform)[0] || null;
+    var featured = samePlatform(state.featuredRoom) ? state.featuredRoom : null;
+    var room = featured || favPick || recentPick || null;
     state.spotlightRoom = room;
+    var card = $('spotlightCard');
+    if (card) card.hidden = !!state.lastListQuery || !room;
+    var kicker = room && room === featured ? '当前人气第一' : (room && room === favPick ? '来自收藏' : '最近看过');
+    setText('spotlightKicker', kicker);
+    var coverSrc = room ? normalizeCover(room.cover) : '';
+    if (card) {
+      if (coverSrc) card.style.setProperty('--spot-cover', 'url("' + coverSrc.replace(/["\\]/g, '') + '")');
+      else card.style.removeProperty('--spot-cover');
+    }
 
     var title = $('spotlightTitle');
     var meta = $('spotlightMeta');
@@ -802,8 +823,8 @@
       if (spotPlay) spotPlay.disabled = false;
     } else {
       if (spotlightCover) { spotlightCover.removeAttribute('src'); spotlightCover.hidden = true; }
-      setText(title, '正在载入今日直播');
-      setText(meta, '从热门直播中挑选一个房间开始观看');
+      setText(title, '正在载入直播列表');
+      setText(meta, 'B站、斗鱼、虎牙、抖音，一处观看');
       setPlatformPill($('spotlightPlatform'), state.browsePlatform);
       if (spotPlay) spotPlay.disabled = true;
     }
@@ -829,8 +850,8 @@
     } else {
       var title = meta.title || ('直播间 ' + meta.roomId);
       setText('watchTitle', title);
-      setText('watchAnchor', meta.anchor ? ('主播 · ' + meta.anchor) : '');
-      setText('watchArea', meta.area ? ('分区 · ' + meta.area) : '');
+      setText('watchAnchor', meta.anchor || '');
+      setText('watchArea', /^https?:/i.test(String(meta.area || '')) ? '' : (meta.area || ''));
       var onlineStr = formatOnline(meta.online);
       if (onlineWrap && onlineTextEl) {
         onlineWrap.hidden = !onlineStr;
@@ -872,12 +893,37 @@
     return ROUTES.indexOf(raw) >= 0 ? raw : 'home';
   }
 
+  /* 深链：#/watch?platform=huya&room=333003 直接打开直播间
+   * （分享链接、安卓 Intent、电视端启动参数共用） */
+  function readDeepLink() {
+    var raw = String(window.location.hash || '');
+    var q = raw.indexOf('?');
+    if (q < 0) return null;
+    var params;
+    try { params = new URLSearchParams(raw.slice(q + 1)); } catch (e) { return null; }
+    var platform = String(params.get('platform') || '').toLowerCase();
+    var room = String(params.get('room') || '').trim();
+    if (!PLATFORM_NAMES[platform] || !room) return null;
+    return { platform: platform, room: room };
+  }
+
+  function consumeDeepLink() {
+    var link = readDeepLink();
+    if (!link) return false;
+    if (window.history && window.history.replaceState) {
+      window.history.replaceState(null, '', '#/watch');
+    }
+    playRoom(link.platform, link.room);
+    return true;
+  }
+
   function applyRoute(name) {
     if (ROUTES.indexOf(name) < 0) name = 'home';
     var changed = state.route !== name;
     state.route = name;
     if (name !== 'watch') setPlayerFullscreen(false);
     document.body.classList.toggle('route-watch', name === 'watch');
+    syncAccentPlatform();
 
     $$('.view').forEach(function (view) {
       view.hidden = view.dataset.view !== name;
@@ -984,7 +1030,10 @@
       btn.setAttribute('aria-pressed', active ? 'true' : 'false');
     });
     if (state.native.embedded) {
-      postEmbed({ type: 'theme', dark: isDark });
+      // 把页面实际底色同步给 GTK 窗口：播放页透明区域露出的就是这个颜色
+      var bg = '';
+      try { bg = getComputedStyle(root).getPropertyValue('--bg').trim(); } catch (e) {}
+      postEmbed({ type: 'theme', dark: isDark, bg: bg });
     }
   }
 
@@ -1279,8 +1328,8 @@
       if (textEl) textEl.textContent = '正在解析直播流…';
       if (hintEl) hintEl.textContent = '正在获取可用线路与清晰度';
     } else if (s === 'idle') {
-      if (textEl) textEl.textContent = '等待直播信号';
-      if (hintEl) hintEl.textContent = '从首页选择直播间，或粘贴链接开始观看';
+      if (textEl) textEl.textContent = '还没有选择直播间';
+      if (hintEl) hintEl.textContent = '去发现页挑一个，或在顶部搜索框粘贴直播间链接';
     }
     scheduleStageRect();
   }
@@ -1288,7 +1337,8 @@
   function resetPlayButton() {
     if (!playBtn) return;
     playBtn.disabled = false;
-    playBtn.textContent = SEARCH_BTN_TEXT;
+    playBtn.classList.remove('is-busy');
+    playBtn.setAttribute('aria-label', SEARCH_BTN_TEXT);
   }
 
   /* ---------------- 弹幕状态与渲染 ---------------- */
@@ -1710,8 +1760,24 @@
       if (key !== lastStageRect) {
         lastStageRect = key;
         postEmbed(payload);
+        syncStageHole(payload);
       }
     });
+  }
+
+  /* 桌面壳：页面整体不透明，只在原生画面所在的舞台区域挖一个透明洞，
+     避免窗口其余透明区域透出桌面壁纸（合成器模糊等），亮/暗主题都稳定 */
+  function syncStageHole(payload) {
+    var root = document.documentElement;
+    if (payload && payload.visible) {
+      root.style.setProperty('--hole-x', payload.x + 'px');
+      root.style.setProperty('--hole-y', payload.y + 'px');
+      root.style.setProperty('--hole-w', payload.width + 'px');
+      root.style.setProperty('--hole-h', payload.height + 'px');
+      root.classList.add('stage-hole');
+    } else {
+      root.classList.remove('stage-hole');
+    }
   }
 
   function scheduleStageRectSettled() {
@@ -1885,11 +1951,11 @@
     var note = $('enhanceNote');
     if (note) {
       if (!state.native.enabled || state.native.online === false) {
-        note.textContent = '网页 / 移动端 / TV 模式直接通过 GPU 着色器或合成器执行画质预设与逐帧同步，不受全屏或分辨率限制。';
+        note.textContent = '当前为网页播放：画质档位不生效，可用锐化和暖色滤镜。';
       } else if (state.native.embedded) {
-        note.textContent = '内置 libmpv 在任意窗口/全屏分辨率下执行 2× 超分与补帧，画面与 GPU 弹幕直接嵌入本窗口舞台。';
+        note.textContent = '原生播放中：超分、补帧和弹幕都由本机 GPU 渲染在这个窗口里。';
       } else {
-        note.textContent = '内置 libmpv 在任意窗口/全屏分辨率下执行 2× 超分与补帧；未连接原生引擎时自动使用跨端网页 GPU 增强。';
+        note.textContent = '原生播放时由本机 GPU 完成超分和补帧；原生播放器未连接时自动改用网页播放。';
       }
     }
     syncLineUI();
@@ -1981,19 +2047,19 @@
     var modeKind;
 
     if (!enabled) {
-      modeText = '网页直通';
+      modeText = '网页播放';
       modeKind = '';
     } else if (online === false) {
-      modeText = state.native.backend === 'mpv' ? 'mpv 离线' : '原生引擎离线';
+      modeText = state.native.backend === 'mpv' ? 'mpv 未连接' : '原生未连接';
       modeKind = 'bad';
     } else if (online === null) {
-      modeText = state.native.backend === 'mpv' ? '连接 mpv 中' : '连接原生引擎中';
+      modeText = state.native.backend === 'mpv' ? '正在连接 mpv' : '正在连接';
       modeKind = 'warn';
     } else if (active) {
-      modeText = state.native.backend === 'mpv' ? 'mpv 增强中' : '原生增强中';
+      modeText = state.native.backend === 'mpv' ? 'mpv 播放中' : '原生播放中';
       modeKind = 'live';
     } else {
-      modeText = state.native.backend === 'mpv' ? 'mpv 就绪' : '原生引擎就绪';
+      modeText = state.native.backend === 'mpv' ? 'mpv 就绪' : '原生就绪';
       modeKind = 'ok';
     }
 
@@ -2001,32 +2067,35 @@
     setStatusPill($('engineModeLabel'), modeText, modeKind);
     setText('homeProfileLabel', meta.label);
     setText('homeProfileDesc', meta.desc);
-    var toggleText = enabled ? '关闭原生增强' : '开启原生增强';
+    var toggleText = enabled ? '改用网页播放' : '使用原生播放';
     setText('quickNativeToggle', toggleText);
     setText('enableNativeQuickBtn', toggleText);
 
     var dot = $('railEngineDot');
-    if (dot) {
-      dot.className = 'rail-engine-dot ' + (enabled
-        ? (online === false ? 'offline' : active ? 'active' : 'online')
-        : 'idle');
-    }
+    var dotState = enabled
+      ? (online === false ? 'offline' : online === null ? 'pending' : active ? 'active' : 'online')
+      : 'idle';
+    if (dot) dot.className = 'rail-engine-dot ' + dotState;
+    var railLabels = { idle: '网页', offline: '未连接', pending: '连接中', active: '播放中', online: '就绪' };
+    setText('railEngineLabel', railLabels[dotState]);
+    var engineBtn = $('engineStatusBtn');
+    if (engineBtn) engineBtn.title = '原生播放器：' + modeText + '（点击查看播放设置）';
 
     var qBadge = $('qualityBadge');
     if (qBadge) {
       if (enabled && online !== false) qBadge.textContent = nativeShortName() + ' · ' + meta.label;
       else if (hasWebFilter()) qBadge.textContent = '网页增强 · ' + meta.label;
-      else qBadge.textContent = '网页直通';
+      else qBadge.textContent = '网页播放';
     }
 
     var metrics = $('homeEngineMetrics');
     if (metrics) {
       if (!enabled) {
-        metrics.textContent = '开启原生增强，解锁 FSRCNNX 超分与补帧';
+        metrics.textContent = '已关闭 · 打开后可使用超分和补帧';
       } else if (online === false) {
         metrics.textContent = state.native.backend === 'mpv'
-          ? '未检测到 mpv 核心 · 请运行 npm run start:mpv'
-          : '未检测到原生播放核心 · 请使用 npm start 启动内置 libmpv';
+          ? '没有连接到 mpv · 用 npm run start:mpv 启动'
+          : '没有连接到原生播放器 · 用 npm start 启动后会自动连接';
       } else if (active && state.native.lastStatus && state.native.lastStatus.last) {
         var last = state.native.lastStatus.last;
         var bits = [];
@@ -2036,9 +2105,9 @@
         if (!bits.length) bits.push('本机 GPU 渲染中');
         metrics.textContent = bits.join(' · ');
       } else if (online === null) {
-        metrics.textContent = '正在连接内置 libmpv · 播放时应用「' + meta.label + '」';
+        metrics.textContent = '正在连接内置 libmpv…';
       } else {
-        metrics.textContent = nativeShortName() + ' 已启用 · 播放时应用「' + meta.label + '」';
+        metrics.textContent = nativeShortName() + ' 已就绪 · 播放时使用「' + meta.label + '」档位';
       }
     }
     updateEnhanceMetrics();
@@ -2307,7 +2376,7 @@
     setMetric('statDrop', hasVideo ? String(dropped || 0) : '—');
     setMetric('statCache', bufSec || '—');
     setMetric('statLine', lineText);
-    setMetric('statProfile', hasWebFilter() ? ('网页 · ' + profileLabel(state.native.profile)) : '网页直通');
+    setMetric('statProfile', hasWebFilter() ? ('网页 · ' + profileLabel(state.native.profile)) : '网页播放');
   }
 
   function updateEnhanceMetrics() {
@@ -2816,7 +2885,7 @@
     resetDanmuUI('等待连接', '正在解析直播间…');
     log('开始解析：' + platformName(platform) + ' / ' + roomId);
     setStageState('loading');
-    if (playBtn) { playBtn.disabled = true; playBtn.textContent = '解析中…'; }
+    if (playBtn) { playBtn.disabled = true; playBtn.classList.add('is-busy'); playBtn.setAttribute('aria-label', '解析中…'); }
 
     if (state.listPlatform !== platform) {
       loadRoomList({ platform: platform, query: '' });
@@ -2940,7 +3009,23 @@
     container.appendChild(wrap);
   }
 
+  /* 界面强调色跟随平台：播放页取正在播放的平台，其余页面取当前浏览的平台 */
+  function syncAccentPlatform() {
+    var root = document.documentElement;
+    var next = (state.route === 'watch' && state.platform && state.roomId) ? state.platform : state.browsePlatform;
+    if (!PLATFORM_NAMES[next]) return;
+    if (root.getAttribute('data-platform') === next) return;
+    root.setAttribute('data-platform', next);
+    var header = document.querySelector('.app-header');
+    if (header) {
+      header.classList.remove('is-tuning');
+      void header.offsetWidth;
+      header.classList.add('is-tuning');
+    }
+  }
+
   function syncPlatformUI() {
+    syncAccentPlatform();
     if (!platformTabs) return;
     $$('.platform-tab', platformTabs).forEach(function (btn) {
       var active = btn.dataset.platform === state.browsePlatform;
@@ -2975,8 +3060,9 @@
     meta = meta || {};
     var label = platformName(platform);
     setText('homeSectionTitle', meta.query ? '搜索结果' : '热门直播');
-    var metaBits = [label + (meta.query ? ' · 搜索「' + meta.query + '」' : ' · 当前热门')];
-    metaBits.push(rooms.length ? (rooms.length + ' 个直播间') : '暂无结果');
+    var metaBits = [];
+    if (meta.query) metaBits.push(label + ' · 「' + meta.query + '」');
+    metaBits.push(rooms.length ? (rooms.length + ' 个直播间') : '没有结果');
     if (meta.notice) metaBits.push(meta.notice);
     setText('roomListMeta', metaBits.join(' · '));
 
@@ -2994,8 +3080,9 @@
     roomList.innerHTML = '';
     var frag = document.createDocumentFragment();
     var added = 0;
+    var featured = !meta.query && state.featuredRoom === rooms[0] && rooms.length > 4 ? rooms[0] : null;
     rooms.forEach(function (room) {
-      if (!room) return;
+      if (!room || room === featured) return;
       var rp = room.platform || platform;
       var rid = roomIdOf(room);
       if (!rid || !/^[A-Za-z0-9_-]+$/.test(rid)) return;
@@ -3030,7 +3117,7 @@
   function renderRoomListError(platform, query, message) {
     if (!roomList) return;
     setText('homeSectionTitle', query ? '搜索结果' : '热门直播');
-    setText('roomListMeta', platformName(platform) + (query ? ' · 搜索「' + query + '」' : ' · 当前热门') + ' · 加载失败');
+    setText('roomListMeta', (query ? platformName(platform) + ' · 「' + query + '」 · ' : '') + '加载失败');
     showEmptyState(
       roomList,
       '列表加载失败',
@@ -3050,8 +3137,7 @@
     state.listPlatform = platform;
     state.roomList = [];
     setText('homeSectionTitle', query ? '搜索结果' : '热门直播');
-    setText('roomListMeta', platformName(platform) +
-      (query ? ' · 搜索「' + query + '」' : ' · 当前热门') + ' · 加载中…');
+    setText('roomListMeta', (query ? platformName(platform) + ' · 「' + query + '」 · ' : '') + '加载中…');
     if (roomList) {
       roomList.innerHTML = '';
       var loading = createEl('div', 'empty-state loading');
@@ -3166,9 +3252,24 @@
   }
 
   /* ---------------- 设置抽屉 ---------------- */
-  function openSettings() {
+  function setSettingsTab(tab) {
+    var drawer = $('settingsDrawer');
+    if (!drawer || !tab) return;
+    drawer.setAttribute('data-active-tab', tab);
+    $$('.drawer-tab', drawer).forEach(function (btn) {
+      var active = btn.dataset.settingsTab === tab;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-selected', active ? 'true' : 'false');
+      btn.tabIndex = active ? 0 : -1;
+    });
+    var body = drawer.querySelector('.drawer-body');
+    if (body) body.scrollTop = 0;
+  }
+
+  function openSettings(tab) {
     var drawer = $('settingsDrawer');
     var mask = $('settingsDrawerMask');
+    if (typeof tab === 'string') setSettingsTab(tab);
     if (drawer) drawer.hidden = false;
     if (mask) mask.hidden = false;
     refreshDiagnosticsPreview();
@@ -3749,6 +3850,23 @@
     if (settingsBtn2) settingsBtn2.addEventListener('click', openSettings);
     var mobileSettingsTab = $('mobileSettingsTab');
     if (mobileSettingsTab) mobileSettingsTab.addEventListener('click', openSettings);
+    var drawerTabs = $('drawerTabs');
+    if (drawerTabs) {
+      drawerTabs.addEventListener('click', function (e) {
+        var btn = e.target && e.target.closest ? e.target.closest('.drawer-tab') : null;
+        if (btn && btn.dataset.settingsTab) setSettingsTab(btn.dataset.settingsTab);
+      });
+      drawerTabs.addEventListener('keydown', function (e) {
+        if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+        var tabs = $$('.drawer-tab', drawerTabs);
+        var idx = tabs.indexOf(document.activeElement);
+        if (idx < 0) return;
+        e.preventDefault();
+        var next = tabs[(idx + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
+        setSettingsTab(next.dataset.settingsTab);
+        next.focus();
+      });
+    }
     var closeSettingsBtn = $('closeSettingsBtn');
     if (closeSettingsBtn) closeSettingsBtn.addEventListener('click', closeSettings);
     var mask = $('settingsDrawerMask');
@@ -3781,7 +3899,7 @@
     var engineStatusBtn = $('engineStatusBtn');
     if (engineStatusBtn) {
       engineStatusBtn.addEventListener('click', function () {
-        openSettings();
+        openSettings('playback');
         setTimeout(function () {
           var select = $('setNativeProfile');
           if (select) try { select.scrollIntoView({ block: 'center' }); } catch (e) {}
@@ -3964,13 +4082,13 @@
         var collapsed = panel.classList.toggle('is-collapsed');
         body.hidden = collapsed;
         enhanceToggleBtn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
-        enhanceToggleBtn.textContent = collapsed ? '展开调节' : '收起';
+        enhanceToggleBtn.textContent = collapsed ? '详情' : '收起';
       });
     }
     var engineSettingsLink = $('engineSettingsLink');
     if (engineSettingsLink) {
       engineSettingsLink.addEventListener('click', function () {
-        openSettings();
+        openSettings('playback');
         setTimeout(function () {
           var select = $('setNativeProfile');
           if (!select) return;
@@ -4435,6 +4553,7 @@
     }
 
     window.addEventListener('hashchange', function () {
+      if (consumeDeepLink()) return;
       applyRoute(parseHash());
     });
     window.addEventListener('resize', function () {
@@ -4719,7 +4838,11 @@
     refreshBiliAccountStatus();
     setStageState('idle');
     applyRoute(parseHash());
-    if (state.native.enabled) checkNativeBridge(false, 2);
+    // 深链需等原生核心探测完成，才能选对播放引擎
+    var bridgeReady = state.native.enabled ? checkNativeBridge(false, 2) : Promise.resolve(false);
+    if (readDeepLink()) {
+      bridgeReady.then(consumeDeepLink, consumeDeepLink);
+    }
     metricsTimer = setInterval(updateEnhanceMetrics, 1000);
     log('LiveHub 已就绪');
   }

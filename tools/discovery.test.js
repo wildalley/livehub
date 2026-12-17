@@ -149,7 +149,7 @@ test('biliParseRoomList supports recommend_room_list and direct area payloads', 
 test('douyuParseRoomList supports weblist and searchShow payloads and drops offline rooms', () => {
   const list = douyuParseRoomList({
     data: {
-      rl: [{ rid: 288016, rn: '斗鱼房间', nn: '主播A', rs16: '英雄联盟', ol: 12345, roomSrc: '//rpic.douyucdn.cn/a.jpg', isLive: 1 }]
+      rl: [{ rid: 288016, rn: '斗鱼房间', nn: '主播A', c2name: '英雄联盟', ol: 12345, rs16: '//rpic.douyucdn.cn/a.jpg', isLive: 1 }]
     }
   });
   assert.equal(list.length, 1);
