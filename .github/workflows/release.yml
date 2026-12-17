@@ -143,16 +143,21 @@ jobs:
         with:
           targets: aarch64-linux-android,armv7-linux-androideabi
       - name: Prepare signing key
+        id: signing
         env:
           KEYSTORE_B64: ${{ secrets.LIVEHUB_KEYSTORE_B64 }}
         run: |
+          # 未配置签名密钥时跳过：未签名的 APK 无法安装，此时由维护者在本地构建签名后上传
           if [ -z "$KEYSTORE_B64" ]; then
-            echo "::error::Missing LIVEHUB_KEYSTORE_B64 secret; APKs would be unsigned and not installable"
-            exit 1
+            echo "::warning::LIVEHUB_KEYSTORE_B64 secret not set; skipping APK build (upload locally signed APKs instead)"
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
           echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/livehub-release.jks"
           echo "LIVEHUB_KEYSTORE_PATH=$RUNNER_TEMP/livehub-release.jks" >> "$GITHUB_ENV"
+          echo "enabled=true" >> "$GITHUB_OUTPUT"
       - name: Build phone and TV APKs
+        if: steps.signing.outputs.enabled == 'true'
         env:
           LIVEHUB_KEYSTORE_PASSWORD: ${{ secrets.LIVEHUB_KEYSTORE_PASSWORD }}
           LIVEHUB_KEY_ALIAS: livehub
@@ -170,6 +175,7 @@ jobs:
         with:
           name: release-android
           path: dist/*.apk
+          if-no-files-found: ignore
 
   build-macos:
     name: Build macOS arm64 (Native libmpv)
