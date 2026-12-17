@@ -37,6 +37,9 @@ v0.4 起新增 **Tauri 2 桌面应用**：Web UI、代理、弹幕转发与 libm
 
 | 平台 | 发布包 | 说明 |
 | --- | --- | --- |
+| **Windows x64 安装包** | `livehub-v*-windows-x64-setup.exe` / `.msi` | 双击安装，无需 Node.js；Tauri 版使用网页播放（需要原生 libmpv 画质增强请用下方 zip 包） |
+| **Android 手机** | `livehub-v*-android.apk` | 直接安装（arm64 / armv7），手机触控布局 |
+| **Android 电视** | `livehub-v*-android-tv.apk` | 出现在电视桌面（Leanback），启动即为遥控器 10-foot 布局，支持方向键导航 |
 | **Linux x86_64 · Tauri 桌面应用** | `livehub-app-v*-linux-x64.tar.gz` | 单个 `livehub` 可执行文件，无需 Node.js；需系统提供 `libmpv`、WebKitGTK 4.1（Arch：`mpv webkit2gtk-4.1`；Debian/Ubuntu：`libmpv2 libwebkit2gtk-4.1-0`） |
 | **Linux x86_64** | `livehub-v*-linux-x64.tar.gz` | 含预编译 `bin/livehub-player`（支持 `--embed` 单窗口桌面壳），运行 `./livehub-desktop.sh` 或 `./livehub-web.sh` |
 | **Windows x86_64** | `livehub-v*-windows-x64.zip` | 含预编译 `bin/livehub-player.exe` 与 `libmpv-2.dll`，双击 `LiveHub.bat` 启动 |
@@ -64,6 +67,18 @@ LIVEHUB_WEB_ROOT=$PWD ./src-tauri/target/release/livehub
 # 调试日志 + WebView 开发者工具
 LIVEHUB_VERBOSE=1 ./src-tauri/target/release/livehub
 ```
+
+### Windows 安装包与 Android APK
+
+```bash
+npm run app:windows      # Windows 上执行：生成 NSIS 安装包与 MSI
+npm run app:android      # 手机 APK（需 Android SDK / NDK、JDK 17+、rustup Android 目标）
+npm run app:android:tv   # 电视 APK（cargo feature `tv`：启动即遥控器布局）
+```
+
+Android 构建环境变量：`ANDROID_HOME`、`NDK_HOME`、`JAVA_HOME`。发布签名从 `src-tauri/gen/android/keystore.properties`（不入库，字段 `storeFile` / `password` / `keyAlias`）或环境变量 `LIVEHUB_KEYSTORE_PATH` / `LIVEHUB_KEYSTORE_PASSWORD` / `LIVEHUB_KEY_ALIAS` 读取；CI 使用仓库密钥 `LIVEHUB_KEYSTORE_B64` 与 `LIVEHUB_KEYSTORE_PASSWORD`。
+
+Android 与 Windows 版在应用内运行同一套 Rust 本地服务（代理 / 弹幕转发），使用网页播放（flv.js / hls.js）；原生 libmpv 内嵌目前仅 Linux 桌面版提供。
 
 本地服务优先使用 `127.0.0.1:8095`（页面 + 代理）与 `127.0.0.1:8788`（原生播放 API），端口被占用时自动改用空闲端口。
 
@@ -170,7 +185,7 @@ Web UI (index.html + css/app.css + js/app.js + js/qr.js)
 ## 路线图
 
 - **抖音账号功能（进行中）**：登录、关注的主播开播、推荐 / 关注短视频流、我的收藏夹 / 喜欢 / 作品（只读）。方案为隐藏窗口运行官方网页，由其自身完成请求签名与扫码登录；`src-tauri/src/douyin.rs` 中的桥接仍是实验代码，界面尚未接入。
-- **Android 手机 / 电视 APK**：基于同一套 Tauri 工程（电视版提供 Leanback 启动器与遥控器导航）。
+- **Android / Windows 原生引擎**：在 Android（libmpv + SurfaceView）与 Windows 上接入原生 libmpv 播放与画质增强。
 
 ## 许可证
 
