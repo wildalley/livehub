@@ -1,0 +1,42 @@
+[package]
+name = "livehub"
+version = "0.4.0"
+description = "LiveHub：多平台直播聚合（Tauri 2 外壳 + 内置 libmpv 原生播放）"
+license = "MIT"
+edition = "2021"
+rust-version = "1.92"
+
+[lib]
+name = "livehub_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time"] }
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "query", "json", "ws"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream"] }
+tokio-tungstenite = { version = "0.26", features = ["rustls-tls-webpki-roots"] }
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+bytes = "1"
+url = "2"
+regex = "1"
+flate2 = "1"
+rust-embed = { version = "8", features = ["include-exclude"] }
+mime_guess = "2"
+
+# 桌面 Linux：进程内内嵌 libmpv（GLArea 位于透明 WebView 之下）
+[target.'cfg(target_os = "linux")'.dependencies]
+livehub-player = { path = "../native/livehub-player" }
+gtk = "0.19"
+glib = "0.22"
+webkit2gtk = { version = "3", features = ["v2_40"] }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true

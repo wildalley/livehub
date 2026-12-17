@@ -1,0 +1,10 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "douyin-bridge",
+  "description": "隐藏的官方抖音页面只能回传请求结果（douyin_reply），不能调用其他任何命令。",
+  "windows": ["douyin"],
+  "remote": {
+    "urls": ["https://www.douyin.com", "https://*.douyin.com"]
+  },
+  "permissions": ["allow-douyin-reply"]
+}

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-douyin-reply"
+description = "Enables the douyin_reply command without any pre-configured scope."
+commands.allow = ["douyin_reply"]
+
+[[permission]]
+identifier = "deny-douyin-reply"
+description = "Denies the douyin_reply command without any pre-configured scope."
+commands.deny = ["douyin_reply"]

@@ -1,0 +1,111 @@
+#![recursion_limit = "256"]
+//! LiveHub Tauri 2 外壳。
+//!
+//! 单进程：本地服务（Web UI + 代理）与 libmpv 原生播放都在这里运行，
+//! 不再需要 Node 运行时。桌面 Linux 把 GLArea 垫在透明 WebView 之下实现
+//! 单窗口原生播放；其他平台（含 Android）使用网页播放。
+
+mod douyin;
+mod server;
+#[cfg(all(target_os = "linux", desktop))]
+mod native;
+
+use tauri::{WebviewUrl, WebviewWindowBuilder};
+
+/// 与 Node 版保持一致的首选端口；被占用时自动换成空闲端口。
+const WEB_PORT: u16 = 8095;
+#[cfg(all(target_os = "linux", desktop))]
+const NATIVE_PORT: u16 = 8788;
+
+/// 启动参数里的页面深链，例如 `livehub '#/watch?platform=huya&room=333003'`。
+fn start_hash() -> String {
+    std::env::args()
+        .skip(1)
+        .find(|arg| arg.starts_with("#/"))
+        .filter(|arg| !arg.chars().any(char::is_whitespace))
+        .unwrap_or_default()
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let verbose = std::env::var_os("LIVEHUB_VERBOSE").is_some();
+    let hash = start_hash();
+
+    let douyin_bridge = douyin::DouyinBridge::new();
+
+    let app = tauri::Builder::default()
+        .manage(douyin_bridge.clone())
+        .invoke_handler(tauri::generate_handler![douyin::douyin_reply])
+        .setup(move |app| {
+            douyin_bridge.set_app(app.handle().clone());
+            let web = tauri::async_runtime::block_on(server::bind(WEB_PORT))?;
+            let web_port = web.local_addr()?.port();
+            let router = server::router().merge(douyin::router(douyin_bridge.clone()));
+            tauri::async_runtime::spawn(server::serve(web, router));
+            #[allow(unused_mut)]
+            let mut ui_url = format!("http://127.0.0.1:{web_port}/");
+
+            #[cfg(all(target_os = "linux", desktop))]
+            let session = {
+                let session = native::create_session();
+                let listener = tauri::async_runtime::block_on(server::bind(NATIVE_PORT))?;
+                let core_port = listener.local_addr()?.port();
+                let router = native::router(session.clone());
+                tauri::async_runtime::spawn(async move {
+                    if let Err(err) = axum::serve(listener, router).await {
+                        eprintln!("[livehub] 原生播放接口异常退出：{err}");
+                    }
+                });
+                ui_url = format!(
+                    "http://127.0.0.1:{web_port}/?embed=1&core=http://127.0.0.1:{core_port}"
+                );
+                *session.ui_url.lock().unwrap() = ui_url.clone();
+                session
+            };
+
+            let builder = WebviewWindowBuilder::new(
+                app,
+                "main",
+                WebviewUrl::External("about:blank".parse().expect("about:blank")),
+            );
+            #[cfg(desktop)]
+            let builder = builder
+                .title("LiveHub")
+                .inner_size(1280.0, 800.0)
+                .min_inner_size(720.0, 480.0);
+            // 透明窗口需在 realize 前设置 RGBA visual，原生画面才能从 WebView 的透明舞台透出
+            #[cfg(all(target_os = "linux", desktop))]
+            let builder = builder.transparent(true);
+            let page_url = format!("{ui_url}{hash}");
+            let window = builder.build()?;
+
+            #[cfg(all(target_os = "linux", desktop))]
+            {
+                let url = page_url.clone();
+                window.with_webview(move |platform| {
+                    use webkit2gtk::WebViewExt;
+                    let webview = platform.inner();
+                    if let Err(err) = native::embed_into_window(&webview, session.clone(), verbose) {
+                        eprintln!("[livehub] 原生播放内嵌失败，改用网页播放：{err}");
+                        session.set_fatal(err);
+                    }
+                    webview.load_uri(&url);
+                })?;
+            }
+            #[cfg(not(all(target_os = "linux", desktop)))]
+            {
+                let _ = verbose;
+                window.navigate(page_url.parse().expect("local ui url"))?;
+            }
+            Ok(())
+        })
+        .build(tauri::generate_context!())
+        .expect("LiveHub 启动失败");
+
+    app.run(|_handle, event| {
+        if let tauri::RunEvent::Exit = event {
+            #[cfg(all(target_os = "linux", desktop))]
+            native::shutdown_embedded();
+        }
+    });
+}

@@ -1,6 +1,6 @@
 {
   "name": "livehub",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "跨平台聚合直播播放器：内置 libmpv 原生画质核心（超分/补帧/GPU弹幕）+ 多平台响应式 Web 选台",
   "license": "MIT",
   "homepage": "https://github.com/wildalley/livehub#readme",
@@ -26,7 +26,10 @@
     "native:build": "cargo build --manifest-path native/livehub-player/Cargo.toml",
     "native:build:release": "cargo build --release --manifest-path native/livehub-player/Cargo.toml",
     "native:test": "cargo test --manifest-path native/livehub-player/Cargo.toml",
-    "native:run": "cargo run --manifest-path native/livehub-player/Cargo.toml --"
+    "native:run": "cargo run --manifest-path native/livehub-player/Cargo.toml --",
+    "app:build": "cargo build --release --manifest-path src-tauri/Cargo.toml",
+    "app:test": "cargo test --manifest-path src-tauri/Cargo.toml",
+    "app": "cargo run --release --manifest-path src-tauri/Cargo.toml"
   },
   "engines": {
     "node": ">=18"
