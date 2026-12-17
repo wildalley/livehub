@@ -1,6 +1,6 @@
 {
   "name": "livehub",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "跨平台聚合直播播放器：内置 libmpv 原生画质核心（超分/补帧/GPU弹幕）+ 多平台响应式 Web 选台",
   "license": "MIT",
   "homepage": "https://github.com/wildalley/livehub#readme",
@@ -29,7 +29,11 @@
     "native:run": "cargo run --manifest-path native/livehub-player/Cargo.toml --",
     "app:build": "cargo build --release --manifest-path src-tauri/Cargo.toml",
     "app:test": "cargo test --manifest-path src-tauri/Cargo.toml",
-    "app": "cargo run --release --manifest-path src-tauri/Cargo.toml"
+    "app": "cargo run --release --manifest-path src-tauri/Cargo.toml",
+    "tauri": "npx --yes @tauri-apps/cli@^2",
+    "app:android": "cd src-tauri && npx --yes @tauri-apps/cli@^2 android build --apk --target aarch64 --target armv7",
+    "app:android:tv": "cd src-tauri && npx --yes @tauri-apps/cli@^2 android build --apk --target aarch64 --target armv7 --features tv",
+    "app:windows": "cd src-tauri && npx --yes @tauri-apps/cli@^2 build --bundles nsis,msi"
   },
   "engines": {
     "node": ">=18"
