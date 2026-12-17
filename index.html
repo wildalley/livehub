@@ -1,0 +1,768 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>LiveHub · 跨平台聚合直播工作台</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23ff4757'/%3E%3Ccircle cx='32' cy='32' r='8' fill='%23fff'/%3E%3Cpath d='M19 21a18 18 0 0 0 0 22M45 21a18 18 0 0 1 0 22' fill='none' stroke='%23fff' stroke-width='4.5' stroke-linecap='round'/%3E%3C/svg%3E" />
+  <script>
+    (function () {
+      try {
+        var pref = localStorage.getItem('livehub_theme') || 'system';
+        var dark = pref === 'dark' || (pref !== 'light' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+        document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+        document.documentElement.setAttribute('data-theme-pref', pref);
+        var ua = navigator.userAgent || '';
+        var modePref = localStorage.getItem('livehub_ui_mode') || 'auto';
+        var mode = modePref;
+        if (mode !== 'desktop' && mode !== 'mobile' && mode !== 'tv') {
+          modePref = 'auto';
+          if (/Android.*TV|AFT[A-Z]|SmartTV|BRAVIA|Tizen|Web0S|Shield|MiBOX|Leanback|GoogleTV/i.test(ua)) mode = 'tv';
+          else if (window.innerWidth <= 768) mode = 'mobile';
+          else mode = 'desktop';
+        }
+        document.documentElement.setAttribute('data-ui-mode', mode);
+        document.documentElement.setAttribute('data-ui-mode-pref', modePref);
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="css/app.css?v=20261217-37" />
+</head>
+<body>
+  <svg xmlns="http://www.w3.org/2000/svg" class="icon-sprite" aria-hidden="true">
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5.5v-6.5h-5V21H4a1 1 0 0 1-1-1z"/></symbol>
+    <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 3 2.7 5.5 6.1.9-4.4 4.3 1 6-5.4-2.8-5.4 2.8 1-6-4.4-4.3 6.1-.9z"/></symbol>
+    <symbol id="i-tv" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="13" rx="2.5"/><path d="M8.5 2.8 12 5l3.5-2.2M8 21h8M12 18v3"/></symbol>
+    <symbol id="i-signal" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.4" fill="currentColor" stroke="none"/><path d="M8.2 8.2a5.4 5.4 0 0 0 0 7.6M15.8 8.2a5.4 5.4 0 0 1 0 7.6M5.2 5.2a9.6 9.6 0 0 0 0 13.6M18.8 5.2a9.6 9.6 0 0 1 0 13.6"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.8"/><path d="m20 20-3.8-3.8"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 6h8M16 6h4M4 12h3M11 12h9M4 18h10M18 18h2"/><circle cx="14" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="16" cy="18" r="2"/></symbol>
+    <symbol id="i-sparkles" viewBox="0 0 24 24"><path d="m12 3 1.7 4.5L18 9l-4.3 1.5L12 15l-1.7-4.5L6 9l4.3-1.5zM19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v4.8l3.2 2"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="i-arrow-left" viewBox="0 0 24 24"><path d="M19 12H5m6-6-6 6 6 6"/></symbol>
+    <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+    <symbol id="i-monitor" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></symbol>
+    <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6M16 5.5a3 3 0 0 1 0 5.8M21 20c0-2.5-1.6-4.6-4-5.4"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.2M12 19.3v2.2M4.7 4.7l1.6 1.6M17.7 17.7l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.7 19.3l1.6-1.6M17.7 6.3l1.6-1.6"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20.2 14.8A8.5 8.5 0 1 1 9.2 3.8a6.8 6.8 0 0 0 11 11z"/></symbol>
+    <symbol id="i-volume" viewBox="0 0 24 24"><path d="M11 5 6 9H3v6h3l5 4zM15.5 8.5a5 5 0 0 1 0 7M18.8 6a8.8 8.8 0 0 1 0 12"/></symbol>
+    <symbol id="i-volume-off" viewBox="0 0 24 24"><path d="M11 5 6 9H3v6h3l5 4zM22 9l-6 6M16 9l6 6"/></symbol>
+    <symbol id="i-danmu-half" viewBox="0 0 24 24"><rect x="2.5" y="4.5" width="19" height="15" rx="3.2"/><path d="M6 8.4h6M14.2 8.4h3.8M6 11.4h4M12 11.4h6"/><path d="M5 14.8h14" opacity="0.45" stroke-dasharray="2 2"/></symbol>
+    <symbol id="i-danmu-full" viewBox="0 0 24 24"><rect x="2.5" y="4.5" width="19" height="15" rx="3.2"/><path d="M6 8.4h6.5M14.8 8.4h3.2M6 12h4M12.2 12h5.8M6 15.6h7.5M15.5 15.6h2.5"/></symbol>
+    <symbol id="i-danmu-off" viewBox="0 0 24 24"><rect x="2.5" y="4.5" width="19" height="15" rx="3.2"/><path d="M6.5 9.5h4.5M14.5 14h3M3.5 3.5l17 17"/></symbol>
+    <symbol id="i-fullscreen" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></symbol>
+    <symbol id="i-fullscreen-exit" viewBox="0 0 24 24"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></symbol>
+    <symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 10.5v5.5"/><circle cx="12" cy="7.5" r="0.8" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></symbol>
+  </svg>
+
+  <div id="appShell" class="app-shell">
+    <header class="app-header">
+      <div class="header-left">
+        <a class="brand-mark" href="#/home" data-route="home" aria-label="LiveHub 首页">
+          <span class="brand-glyph" aria-hidden="true">
+            <svg class="icon" aria-hidden="true"><use href="#i-signal"></use></svg>
+          </span>
+          <span class="brand-copy">
+            <span class="brand-word">LiveHub</span>
+            <span class="brand-tag">SIGNAL DECK</span>
+          </span>
+        </a>
+      </div>
+
+      <div class="header-center">
+        <div id="platformTabs" class="platform-tabs" role="tablist" aria-label="直播平台">
+          <button type="button" class="platform-tab active" data-platform="bilibili" role="tab" aria-selected="true"><i class="plat-dot plat-bilibili"></i>B站</button>
+          <button type="button" class="platform-tab" data-platform="douyu" role="tab" aria-selected="false"><i class="plat-dot plat-douyu"></i>斗鱼</button>
+          <button type="button" class="platform-tab" data-platform="huya" role="tab" aria-selected="false"><i class="plat-dot plat-huya"></i>虎牙</button>
+          <button type="button" class="platform-tab" data-platform="douyin" role="tab" aria-selected="false"><i class="plat-dot plat-douyin"></i>抖音</button>
+        </div>
+
+        <div class="topbar-search">
+          <svg class="icon search-icon" aria-hidden="true"><use href="#i-search"></use></svg>
+          <input id="roomInput" type="text" autocomplete="off" spellcheck="false"
+            placeholder="搜索主播、游戏、房间号，或粘贴直播间链接" />
+          <button type="button" id="clearSearchBtn" class="search-clear" aria-label="清除搜索" hidden>清除</button>
+          <kbd class="search-kbd">Ctrl K</kbd>
+        </div>
+
+        <button type="button" id="playBtn" class="primary search-submit">搜索</button>
+      </div>
+
+      <div class="topbar-controls">
+        <button type="button" id="favBtn" class="ghost-btn fav-toggle" hidden>
+          <svg class="icon" aria-hidden="true"><use href="#i-star"></use></svg>
+          <span>收藏</span>
+        </button>
+        <button type="button" id="stopBtn" class="ghost-btn stop-btn" hidden>停止播放</button>
+      </div>
+    </header>
+
+    <div class="workspace">
+      <!-- 桌面 / TV 左侧导航栏 -->
+      <aside id="sideRail" class="side-rail" aria-label="侧边主导航">
+        <nav class="nav-primary" aria-label="主导航">
+          <button type="button" class="nav-item active" data-route="home" aria-label="发现">
+            <svg class="icon" aria-hidden="true"><use href="#i-home"></use></svg>
+            <span>发现</span>
+          </button>
+          <button type="button" class="nav-item" data-route="favorites" aria-label="收藏">
+            <svg class="icon" aria-hidden="true"><use href="#i-star"></use></svg>
+            <span>收藏</span>
+            <em id="favNavBadge" class="nav-badge" hidden>0</em>
+          </button>
+          <button type="button" class="nav-item" data-route="history" aria-label="最近观看">
+            <svg class="icon" aria-hidden="true"><use href="#i-clock"></use></svg>
+            <span>最近</span>
+          </button>
+          <button type="button" class="nav-item nav-watch" id="navWatchBtn" data-route="watch" aria-label="正在播放" hidden>
+            <i class="nav-live-dot" aria-hidden="true"></i>
+            <svg class="icon" aria-hidden="true"><use href="#i-tv"></use></svg>
+            <span>播放</span>
+          </button>
+        </nav>
+
+        <div class="rail-footer">
+          <button type="button" id="engineStatusBtn" class="rail-action engine-status" title="画质增强引擎状态（点击设置）" aria-label="画质增强引擎状态">
+            <span id="railEngineDot" class="rail-engine-dot idle"></span>
+            <span class="engine-status-label">引擎</span>
+          </button>
+          <button type="button" id="themeToggleBtn" class="rail-action theme-toggle" aria-label="切换浅色/深色主题" title="切换浅色/深色主题">
+            <svg class="icon icon-sun" aria-hidden="true"><use href="#i-sun"></use></svg>
+            <svg class="icon icon-moon" aria-hidden="true"><use href="#i-moon"></use></svg>
+            <span>主题</span>
+          </button>
+          <button type="button" id="settingsBtn" class="rail-action" aria-label="设置" title="设置">
+            <svg class="icon" aria-hidden="true"><use href="#i-settings"></use></svg>
+            <span>设置</span>
+          </button>
+        </div>
+      </aside>
+
+      <main class="view-stack">
+        <!-- 首页：精简精选横幅 + 高密度直播网格 -->
+        <section id="homeView" class="view view-home" data-view="home">
+          <article id="spotlightCard" class="spotlight-strip" aria-label="精选直播间">
+            <div class="spotlight-thumb">
+              <img id="spotlightCover" alt="" />
+              <span class="spotlight-live-chip"><i class="live-dot"></i>ON AIR</span>
+            </div>
+            <div class="spotlight-content">
+              <div class="spotlight-kicker">
+                <span class="live-badge"><i class="live-dot"></i>精选直播</span>
+                <span id="spotlightPlatform" class="platform-pill">B站</span>
+              </div>
+              <h1 id="spotlightTitle" class="spotlight-title">正在载入今日直播</h1>
+              <p id="spotlightMeta" class="spotlight-meta">聚合 B站、斗鱼、虎牙、抖音 · 选台即播</p>
+            </div>
+            <div class="spotlight-actions">
+              <button type="button" id="spotlightPlayBtn" class="primary">
+                <span class="play-triangle"></span> 立即观看
+              </button>
+              <button type="button" id="spotlightFavBtn" class="ghost-btn">
+                <svg class="icon" aria-hidden="true"><use href="#i-star"></use></svg>
+                <span>收藏</span>
+              </button>
+            </div>
+          </article>
+
+          <section class="content-section room-section">
+            <div class="section-head">
+              <div class="section-head-copy">
+                <div class="section-title-row">
+                  <span class="section-accent-bar" aria-hidden="true"></span>
+                  <h2 id="homeSectionTitle">热门直播</h2>
+                  <p id="roomListMeta" class="list-meta">正在加载…</p>
+                </div>
+              </div>
+              <div class="section-actions">
+                <button type="button" id="refreshListBtn" class="ghost-btn small">
+                  <svg class="icon" aria-hidden="true"><use href="#i-refresh"></use></svg>刷新列表
+                </button>
+              </div>
+            </div>
+            <div id="roomList" class="live-grid">
+              <div class="empty-state loading"><span class="empty-icon">◌</span><p>正在加载直播列表…</p></div>
+            </div>
+          </section>
+        </section>
+
+        <!-- 收藏页 -->
+        <section id="favoritesView" class="view view-favorites" data-view="favorites" hidden>
+          <div class="view-head">
+            <div>
+              <span class="section-eyebrow">SAVED CHANNELS</span>
+              <h1>我的收藏</h1>
+              <p class="view-subtitle">把常看的主播固定在这里，点击头像或卡片一键直达直播间。</p>
+            </div>
+            <span id="favCount" class="count-pill">0 个房间</span>
+          </div>
+          <div id="homeFavPreview" class="fav-avatar-strip" aria-label="收藏主播头像快捷栏" hidden></div>
+          <div id="favList" class="live-grid"></div>
+        </section>
+
+        <!-- 最近观看页（独立页面） -->
+        <section id="historyView" class="view view-history" data-view="history" hidden>
+          <div class="view-head">
+            <div>
+              <span class="section-eyebrow">WATCH HISTORY</span>
+              <h1>最近观看</h1>
+              <p class="view-subtitle">按最近打开顺序记录你浏览过的直播间。</p>
+            </div>
+            <div class="view-head-actions">
+              <span id="recentCount" class="count-pill">0 条记录</span>
+              <button type="button" id="clearRecentBtn" class="ghost-btn small" hidden>清空记录</button>
+              <button type="button" id="viewAllFavsBtn" class="ghost-btn small">
+                <svg class="icon" aria-hidden="true"><use href="#i-star"></use></svg>
+                <span>我的收藏</span>
+              </button>
+            </div>
+          </div>
+          <section id="recentSection" class="history-section">
+            <div id="recentList" class="live-grid"></div>
+          </section>
+        </section>
+
+        <!-- 播放页：影院播放舞台 + 硬件感增强控制台 + 常驻弹幕侧栏 -->
+        <section id="watchView" class="view view-watch" data-view="watch" hidden>
+          <div class="watch-layout">
+            <div class="watch-main">
+              <div class="watch-roombar">
+                <div class="watch-room-lead">
+                  <div id="watchAvatar" class="watch-avatar" aria-hidden="true">L</div>
+                  <div class="watch-room-copy">
+                    <div class="watch-room-title-line">
+                      <span id="watchPlatformPill" class="platform-pill">B站</span>
+                      <h1 id="watchTitle">尚未选择直播间</h1>
+                    </div>
+                    <div class="watch-room-meta">
+                      <span id="watchAnchor" class="room-anchor"></span>
+                      <span id="watchArea" class="room-area"></span>
+                      <span id="watchOnline" class="room-online" hidden>
+                        <svg class="icon" aria-hidden="true"><use href="#i-users"></use></svg>
+                        <span id="watchOnlineText"></span>
+                      </span>
+                    </div>
+                  </div>
+                </div>
+                <div class="room-actions">
+                  <button type="button" id="watchFavBtn" class="ghost-btn small">收藏直播间</button>
+                  <button type="button" id="backHomeBtn" class="ghost-btn small">
+                    <svg class="icon" aria-hidden="true"><use href="#i-arrow-left"></use></svg>
+                    <span>返回首页</span>
+                  </button>
+                </div>
+              </div>
+
+              <div id="playerFrame" class="player-frame">
+                <div id="stage" class="stage">
+                  <video id="video" playsinline autoplay muted></video>
+                  <canvas id="filterCanvas"></canvas>
+                  <div id="stageBrightnessMask" class="stage-brightness-mask" aria-hidden="true"></div>
+                  <div id="danmakuLayer" class="danmaku-layer"></div>
+                  <div id="scLayer" class="sc-layer"></div>
+                  <div id="stageGestureHud" class="stage-gesture-hud" aria-live="polite" hidden>
+                    <svg class="icon gesture-icon-sun" aria-hidden="true"><use href="#i-sun"></use></svg>
+                    <svg class="icon gesture-icon-vol" aria-hidden="true"><use href="#i-volume"></use></svg>
+                    <svg class="icon gesture-icon-mute" aria-hidden="true"><use href="#i-volume-off"></use></svg>
+                    <div class="gesture-hud-body">
+                      <div class="gesture-hud-top">
+                        <span id="stageGestureLabel">音量</span>
+                        <strong id="stageGestureVal">80%</strong>
+                      </div>
+                      <div class="gesture-hud-track"><i id="stageGestureFill"></i></div>
+                    </div>
+                  </div>
+
+                  <div id="stageCenter" class="stage-center">
+                    <div class="placeholder-icon"><svg class="icon" aria-hidden="true"><use href="#i-tv"></use></svg></div>
+                    <p class="placeholder-text">等待直播信号</p>
+                    <p class="placeholder-hint">从首页选择直播间，或粘贴链接开始观看</p>
+                    <button type="button" id="emptyHomeBtn" class="ghost-btn small">返回首页浏览</button>
+                  </div>
+
+                  <div id="nativeStage" class="native-stage" hidden>
+                    <div class="placeholder-icon native-pulse"><svg class="icon" aria-hidden="true"><use href="#i-monitor"></use></svg></div>
+                    <p class="placeholder-text">正在原生 libmpv 窗口中播放</p>
+                    <p class="placeholder-hint">内置 libmpv + GPU 处理超分与补帧，本页保留弹幕流与播放状态</p>
+                  </div>
+
+                  <button type="button" id="stageUnmuteBtn" class="stage-unmute" hidden>
+                    <svg class="icon" aria-hidden="true"><use href="#i-volume-off"></use></svg>
+                    <span>已静音自动播放 · 点击开启声音</span>
+                  </button>
+
+                  <div id="stageNotice" class="stage-notice" hidden>
+                    <span id="stageNoticeText" class="stage-notice-text"></span>
+                    <div class="stage-notice-actions">
+                      <button type="button" id="stageRetryBtn" class="primary small">重试播放</button>
+                      <button type="button" id="stageNoticeCloseBtn" class="icon-btn notice-close-btn" aria-label="关闭提示" title="关闭提示">
+                        <svg class="icon" aria-hidden="true"><use href="#i-x"></use></svg>
+                      </button>
+                    </div>
+                  </div>
+
+                  <div id="stageInfo" class="stage-info" hidden>
+                    <div class="si-main">
+                      <div class="si-title" id="siTitle"></div>
+                      <div class="si-meta">
+                        <span id="siPlatform" class="platform-pill">B站</span>
+                        <span id="siAnchor"></span>
+                        <span id="siArea"></span>
+                      </div>
+                    </div>
+                    <span id="qualityBadge" class="quality-badge">网页直通</span>
+                  </div>
+
+                  <aside id="streamStatsOverlay" class="stream-stats-hud" aria-label="视频流信息" hidden>
+                    <div class="stats-hud-head">
+                      <strong>视频流信息</strong>
+                      <button type="button" id="streamStatsCloseBtn" class="hud-close-btn" aria-label="关闭视频流信息" title="关闭">
+                        <svg class="icon" aria-hidden="true"><use href="#i-x"></use></svg>
+                      </button>
+                    </div>
+                    <dl class="stats-hud-grid">
+                      <div><dt>播放引擎</dt><dd id="statEngine">—</dd></div>
+                      <div><dt>分辨率</dt><dd id="statResolution">—</dd></div>
+                      <div><dt>帧率</dt><dd id="statFps">—</dd></div>
+                      <div><dt>超分 / 着色器</dt><dd id="statUpscale">—</dd></div>
+                      <div><dt>补帧管线</dt><dd id="statInterp">—</dd></div>
+                      <div><dt>视频码率</dt><dd id="statBitrate">—</dd></div>
+                      <div><dt>编码 / 解码</dt><dd id="statCodec">—</dd></div>
+                      <div><dt>丢帧</dt><dd id="statDrop">—</dd></div>
+                      <div><dt>缓冲 / 速率</dt><dd id="statCache">—</dd></div>
+                      <div><dt>当前线路</dt><dd id="statLine">—</dd></div>
+                      <div><dt>画质档位</dt><dd id="statProfile">—</dd></div>
+                    </dl>
+                  </aside>
+
+                  <div id="stageContextMenu" class="stage-context-menu" role="menu" hidden>
+                    <button type="button" class="ctx-item" data-ctx="stats" role="menuitem">
+                      <svg class="icon" aria-hidden="true"><use href="#i-info"></use></svg>
+                      <span>视频流信息（码率 / 帧率）</span>
+                    </button>
+                    <button type="button" class="ctx-item" data-ctx="copy-url" role="menuitem">
+                      <svg class="icon" aria-hidden="true"><use href="#i-copy"></use></svg>
+                      <span>复制当前流地址</span>
+                    </button>
+                    <div class="ctx-sep" role="separator"></div>
+                    <button type="button" class="ctx-item" data-ctx="toggle-danmu" role="menuitem">
+                      <span>开关弹幕显示</span>
+                    </button>
+                    <button type="button" class="ctx-item" data-ctx="fullscreen" role="menuitem">
+                      <svg class="icon" aria-hidden="true"><use href="#i-fullscreen"></use></svg>
+                      <span>切换全屏播放</span>
+                    </button>
+                    <button type="button" class="ctx-item" data-ctx="reload" role="menuitem">
+                      <svg class="icon" aria-hidden="true"><use href="#i-refresh"></use></svg>
+                      <span>重新加载直播流</span>
+                    </button>
+                    <button type="button" id="ctxResetBrightness" class="ctx-item" data-ctx="reset-brightness" role="menuitem" hidden>
+                      <svg class="icon" aria-hidden="true"><use href="#i-sun"></use></svg>
+                      <span>重置画面亮度 (100%)</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div class="controls">
+                  <span id="statusDot" class="status-dot idle" hidden></span>
+                  <span id="nativeBadge" class="native-badge" hidden>原生</span>
+                  <span id="nativeStats" class="native-stats" hidden></span>
+                  <select id="qnSel" data-picker="清晰度" title="清晰度">
+                    <option value="10000" selected>原画</option>
+                    <option value="400">蓝光</option>
+                    <option value="250">超清</option>
+                    <option value="150">高清</option>
+                    <option value="80">流畅</option>
+                  </select>
+                  <select id="lineSel" data-picker="线路" title="播放线路" hidden></select>
+                  <select id="profileSel" data-picker="增强" title="原生画质档位" hidden>
+                    <option value="low">低延迟</option>
+                    <option value="balanced" selected>均衡</option>
+                    <option value="quality">超清超分</option>
+                    <option value="smooth">平滑补帧</option>
+                    <option value="anime">动画优化</option>
+                    <option value="ultra">极致</option>
+                  </select>
+                  <span class="spacer"></span>
+                  <div id="danmuCtrlGroup" class="danmu-ctrl-group is-on" data-dm-mode="half">
+                    <input type="checkbox" id="danmuOn" checked hidden />
+                    <select id="dmArea" aria-label="弹幕区域" hidden>
+                      <option value="half">半屏弹幕</option>
+                      <option value="full">全屏弹幕</option>
+                    </select>
+                    <button type="button" id="danmuModeBtn" class="icon-btn ctrl-icon-btn toggle-danmu" data-dm-mode="half" data-dm-tip="半屏弹幕" title="半屏弹幕（点击切换全屏）" aria-label="半屏弹幕">
+                      <svg class="icon icon-dm-half" aria-hidden="true"><use href="#i-danmu-half"></use></svg>
+                      <svg class="icon icon-dm-full" aria-hidden="true"><use href="#i-danmu-full"></use></svg>
+                      <svg class="icon icon-dm-off" aria-hidden="true"><use href="#i-danmu-off"></use></svg>
+                    </button>
+                    <details id="danmuSettings" class="danmu-settings">
+                      <summary class="ctrl-icon-btn" title="弹幕高级设置" aria-label="弹幕高级设置">
+                        <svg class="icon" aria-hidden="true"><use href="#i-settings"></use></svg>
+                      </summary>
+                      <div class="danmu-options">
+                        <div class="dm-opt-head">弹幕设置</div>
+                        <label class="dm-opt-label" for="dmSpeed">滚动速度</label>
+                        <select id="dmSpeed" data-picker="速度" title="弹幕滚动速度">
+                          <option value="0.5">0.5×</option>
+                          <option value="1" selected>1×</option>
+                          <option value="1.5">1.5×</option>
+                          <option value="2">2×</option>
+                        </select>
+                        <label class="dm-opt-label" for="dmFilter">屏蔽关键词</label>
+                        <input id="dmFilter" type="text" aria-label="屏蔽弹幕词" placeholder="多个词用逗号分隔" maxlength="200" />
+                      </div>
+                    </details>
+                  </div>
+                  <div id="volumeControl" class="volume-control">
+                    <button type="button" id="muteBtn" class="icon-btn ctrl-icon-btn vol-btn" aria-label="静音切换" title="静音切换">
+                      <svg class="icon icon-vol-on" aria-hidden="true"><use href="#i-volume"></use></svg>
+                      <svg class="icon icon-vol-off" aria-hidden="true"><use href="#i-volume-off"></use></svg>
+                    </button>
+                    <div class="volume-popover" role="group" aria-label="音量调节">
+                      <span id="volumeVal" class="volume-val">80</span>
+                      <div class="volume-slider-wrap">
+                        <input id="volume" aria-label="音量" type="range" min="0" max="100" value="80" />
+                      </div>
+                    </div>
+                  </div>
+                  <button type="button" id="streamInfoBtn" class="icon-btn ctrl-icon-btn ctrl-info-btn" aria-label="查看视频流信息" aria-pressed="false" title="视频流信息（码率 / 分辨率 / 帧率）">
+                    <svg class="icon" aria-hidden="true"><use href="#i-info"></use></svg>
+                  </button>
+                  <button type="button" id="fullscreenBtn" class="icon-btn ctrl-icon-btn player-fullscreen" aria-pressed="false" aria-label="全屏播放" title="全屏播放 (F)">
+                    <svg class="icon icon-fs-enter" aria-hidden="true"><use href="#i-fullscreen"></use></svg>
+                    <svg class="icon icon-fs-exit" aria-hidden="true"><use href="#i-fullscreen-exit"></use></svg>
+                  </button>
+                  <button type="button" id="settingsBtn2" class="icon-btn" title="设置" hidden>设置</button>
+                </div>
+              </div>
+
+              <section id="enhancePanel" class="enhance-panel is-collapsed">
+                <div class="enhance-head">
+                  <div class="enhance-title">
+                    <span class="engine-icon"><svg class="icon" aria-hidden="true"><use href="#i-sparkles"></use></svg></span>
+                    <div>
+                      <span class="section-eyebrow">VIDEO PIPELINE</span>
+                      <h3>画质与帧率增强</h3>
+                    </div>
+                  </div>
+                  <div class="enhance-head-actions">
+                    <span id="engineModeLabel" class="status-pill">网页直通</span>
+                    <button type="button" id="enableNativeQuickBtn" class="primary small">关闭原生增强</button>
+                    <button type="button" id="enhanceToggleBtn" class="ghost-btn small" aria-expanded="false">展开调节</button>
+                  </div>
+                </div>
+                <div id="enhanceBody" class="enhance-body" hidden>
+                  <div id="profileGrid" class="profile-grid">
+                    <button type="button" class="profile-card" data-profile="low">
+                      <span class="profile-name">低延迟</span>
+                      <span class="profile-desc">小缓存、无重处理</span>
+                      <span class="profile-tags"><em>低延迟</em></span>
+                    </button>
+                    <button type="button" class="profile-card active" data-profile="balanced">
+                      <span class="profile-name">均衡</span>
+                      <span class="profile-desc">硬解 + deband + 轻锐化</span>
+                      <span class="profile-tags"><em>硬解</em><em>推荐</em></span>
+                    </button>
+                    <button type="button" class="profile-card" data-profile="quality">
+                      <span class="profile-name">超清超分</span>
+                      <span class="profile-desc">FSRCNNX x2 超分辨率</span>
+                      <span class="profile-tags"><em>FSRCNNX</em></span>
+                    </button>
+                    <button type="button" class="profile-card" data-profile="smooth">
+                      <span class="profile-name">平滑补帧</span>
+                      <span class="profile-desc">时间插值改善观感</span>
+                      <span class="profile-tags"><em>补帧</em></span>
+                    </button>
+                    <button type="button" class="profile-card" data-profile="anime">
+                      <span class="profile-name">动画优化</span>
+                      <span class="profile-desc">Anime4K 画质链</span>
+                      <span class="profile-tags"><em>Anime4K</em></span>
+                    </button>
+                    <button type="button" class="profile-card" data-profile="ultra">
+                      <span class="profile-name">极致</span>
+                      <span class="profile-desc">FSRCNNX HQ + 补帧</span>
+                      <span class="profile-tags"><em>超分+补帧</em></span>
+                    </button>
+                  </div>
+                  <div class="enhance-body-grid">
+                    <div class="enhance-metrics">
+                      <div class="metric"><span>分辨率</span><strong id="metricResolution">—</strong></div>
+                      <div class="metric"><span>实时帧率</span><strong id="metricFps">—</strong></div>
+                      <div class="metric"><span>丢帧</span><strong id="metricDrop">—</strong></div>
+                      <div class="metric"><span>解码</span><strong id="metricDecode">—</strong></div>
+                    </div>
+                    <div id="webEnhanceQuick" class="web-enhance-quick">
+                      <button type="button" class="web-filter-btn" data-web-filter="smooth" title="requestVideoFrameCallback 逐帧回调">逐帧同步</button>
+                      <button type="button" class="web-filter-btn" data-web-filter="sharp" title="WebGL2 单 pass 锐化">GPU 锐化</button>
+                      <button type="button" class="web-filter-btn" data-web-filter="warm">暖色</button>
+                    </div>
+                  </div>
+                  <p id="enhanceNote" class="enhance-note">内置 libmpv 通过 GPU 管线执行超分与补帧；网页模式仅提供 WebGL2 锐化 / 暖色与逐帧同步。</p>
+                </div>
+              </section>
+            </div>
+
+            <aside class="watch-side">
+              <section class="side-card danmu-card">
+                <div class="side-card-head danmu-card-head">
+                  <div class="danmu-heading">
+                    <div>
+                      <span class="section-eyebrow">LIVE CHAT</span>
+                      <h3>实时弹幕</h3>
+                    </div>
+                    <span id="danmuStatusText" class="status-pill">等待连接</span>
+                  </div>
+                </div>
+                <div class="danmu-feed-wrap">
+                  <ul id="danmuFeed" class="danmu-feed">
+                    <li class="hint">选择房间后显示</li>
+                  </ul>
+                  <button type="button" id="danmuJumpBottomBtn" class="danmu-jump-btn" hidden>
+                    <svg class="icon" aria-hidden="true"><use href="#i-chevron-down"></use></svg>
+                    <span>回到底部</span>
+                  </button>
+                </div>
+                <p id="danmuOffHint" class="hint danmu-off-hint" hidden>弹幕已关闭</p>
+              </section>
+
+              <details class="log-card">
+                <summary>
+                  <span>运行日志</span>
+                  <em class="log-badge">CONSOLE</em>
+                </summary>
+                <ul id="eventLog" class="event-log"></ul>
+              </details>
+            </aside>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <!-- 移动端底部导航栏（Android / 窄屏触控） -->
+    <nav id="mobileTabbar" class="mobile-tabbar" aria-label="移动主导航">
+      <button type="button" class="mobile-tab active" data-route="home" aria-label="发现">
+        <svg class="icon" aria-hidden="true"><use href="#i-home"></use></svg>
+        <span>发现</span>
+      </button>
+      <button type="button" class="mobile-tab" data-route="favorites" aria-label="收藏">
+        <svg class="icon" aria-hidden="true"><use href="#i-star"></use></svg>
+        <span>收藏</span>
+      </button>
+      <button type="button" class="mobile-tab" data-route="history" aria-label="最近观看">
+        <svg class="icon" aria-hidden="true"><use href="#i-clock"></use></svg>
+        <span>最近</span>
+      </button>
+      <button type="button" class="mobile-tab" id="mobileWatchTab" data-route="watch" aria-label="正在播放" hidden>
+        <svg class="icon" aria-hidden="true"><use href="#i-tv"></use></svg>
+        <span>播放</span>
+      </button>
+      <button type="button" class="mobile-tab" id="mobileSettingsTab" aria-label="设置">
+        <svg class="icon" aria-hidden="true"><use href="#i-settings"></use></svg>
+        <span>设置</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- 迷你播放器：离开播放页时保留直播状态 -->
+  <div id="miniPlayer" class="mini-player" hidden>
+    <span class="live-dot"></span>
+    <div class="mini-player-info">
+      <strong id="miniTitle">正在播放</strong>
+      <span id="miniMeta"></span>
+    </div>
+    <button type="button" id="miniReturnBtn" class="primary small">回到播放</button>
+    <button type="button" id="miniStopBtn" class="ghost-btn small">停止</button>
+  </div>
+
+  <!-- 设置抽屉 -->
+  <div id="settingsDrawerMask" class="drawer-mask" hidden></div>
+  <aside id="settingsDrawer" class="drawer" hidden>
+    <div class="drawer-head">
+      <div>
+        <span class="section-eyebrow">PREFERENCES</span>
+        <h2>偏好设置</h2>
+      </div>
+      <button type="button" id="closeSettingsBtn" class="icon-btn" aria-label="关闭设置">
+        <svg class="icon" aria-hidden="true"><use href="#i-x"></use></svg>
+      </button>
+    </div>
+    <div class="drawer-body">
+      <section class="drawer-card">
+        <h3>外观与布局</h3>
+        <div class="drawer-field">
+          <span class="drawer-field-label">外观主题</span>
+          <div id="themeSeg" class="theme-segmented" role="radiogroup" aria-label="主题模式">
+            <button type="button" class="theme-seg-btn" data-theme-mode="system" aria-pressed="false">跟随系统</button>
+            <button type="button" class="theme-seg-btn" data-theme-mode="light" aria-pressed="false">浅色</button>
+            <button type="button" class="theme-seg-btn" data-theme-mode="dark" aria-pressed="false">深色</button>
+          </div>
+        </div>
+        <div class="drawer-field">
+          <span class="drawer-field-label">多平台布局</span>
+          <div id="uiModeSeg" class="theme-segmented ui-mode-segmented" role="radiogroup" aria-label="多平台布局模式">
+            <button type="button" class="ui-mode-btn" data-ui-mode="auto" aria-pressed="false">自动</button>
+            <button type="button" class="ui-mode-btn" data-ui-mode="desktop" aria-pressed="false">桌面</button>
+            <button type="button" class="ui-mode-btn" data-ui-mode="mobile" aria-pressed="false">移动</button>
+            <button type="button" class="ui-mode-btn" data-ui-mode="tv" aria-pressed="false">TV</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="drawer-card">
+        <h3>弹幕</h3>
+        <label class="switch-row">
+          <input type="checkbox" id="setDanmuOn" checked />
+          <span>显示弹幕</span>
+        </label>
+        <div class="range-field">
+          <div class="range-head">
+            <label for="setDanmuSize">弹幕字号</label>
+            <output id="danmuSizeOut">24px</output>
+          </div>
+          <input id="setDanmuSize" type="range" min="14" max="40" value="24" />
+        </div>
+        <div class="range-field">
+          <div class="range-head">
+            <label for="setDanmuMax">同屏最大条数</label>
+            <output id="danmuMaxOut">18 条</output>
+          </div>
+          <input id="setDanmuMax" type="range" min="5" max="40" value="18" />
+        </div>
+        <div class="range-field">
+          <div class="range-head">
+            <label for="setDanmuOpacity">画面弹幕透明度</label>
+            <output id="danmuOpacityOut">92%</output>
+          </div>
+          <input id="setDanmuOpacity" type="range" min="25" max="100" value="92" />
+        </div>
+      </section>
+
+      <section id="webEnhanceSection" class="drawer-card">
+        <h3>网页滤镜</h3>
+        <label class="switch-row">
+          <input type="checkbox" id="setSmooth" />
+          <span>逐帧增强回调</span>
+        </label>
+        <label class="switch-row">
+          <input type="checkbox" id="setSharp" />
+          <span>画质锐化</span>
+        </label>
+        <label class="switch-row">
+          <input type="checkbox" id="setWarm" />
+          <span>暖色滤镜</span>
+        </label>
+      </section>
+
+      <section class="drawer-card">
+        <div class="drawer-card-head">
+          <h3>原生播放器</h3>
+          <span id="homeEngineStatus" class="status-pill">网页直通</span>
+        </div>
+        <div class="drawer-engine-strip" aria-label="画质增强引擎状态">
+          <div class="drawer-engine-line">
+            <strong id="homeProfileLabel">均衡</strong>
+            <span id="homeProfileDesc">硬解 + deband + 轻度锐化</span>
+          </div>
+          <span id="homeEngineMetrics" class="engine-metrics">内置 libmpv，无需单独安装 mpv 命令</span>
+        </div>
+        <div class="drawer-legacy-actions" hidden>
+          <button type="button" id="quickNativeToggle" class="primary small">关闭原生增强</button>
+          <button type="button" id="engineSettingsLink" class="ghost-btn small">档位选项</button>
+        </div>
+        <label class="switch-row">
+          <input type="checkbox" id="setNativeMode" checked />
+          <span>启用内置 libmpv 播放</span>
+        </label>
+        <div class="drawer-field">
+          <label class="drawer-field-label" for="setNativeProfile">画质档位</label>
+          <select id="setNativeProfile" data-picker="画质档位">
+            <option value="low">低延迟</option>
+            <option value="balanced" selected>均衡</option>
+            <option value="quality">超清超分</option>
+            <option value="smooth">平滑补帧</option>
+            <option value="anime">动画优化</option>
+            <option value="ultra">极致（超分+补帧）</option>
+          </select>
+        </div>
+        <label class="switch-row">
+          <input type="checkbox" id="setNativeAutoDown" checked />
+          <span>掉帧自动降档</span>
+        </label>
+      </section>
+
+      <section class="drawer-card">
+        <h3>B站账号</h3>
+        <div id="biliAccountBar" class="bili-account-bar">
+          <div id="biliAccountAvatar" class="bili-account-avatar" aria-hidden="true">B</div>
+          <div class="bili-account-info">
+            <strong id="biliAccountName">未登录 B站账号</strong>
+            <span id="biliAccountMeta">扫码解锁原画 / 蓝光高画质</span>
+          </div>
+        </div>
+        <div class="bili-account-actions">
+          <button type="button" id="biliQrBtn" class="primary small">扫码登录</button>
+          <button type="button" id="biliLogoutBtn" class="ghost-btn small" hidden>退出登录</button>
+        </div>
+        <div id="biliQrBox" class="bili-qr-box" hidden>
+          <canvas id="biliQrCanvas" width="184" height="184" aria-label="B站登录二维码"></canvas>
+          <p id="biliQrStatus" class="bili-qr-status">正在生成二维码…</p>
+          <div class="bili-qr-actions">
+            <button type="button" id="biliQrRefreshBtn" class="ghost-btn small">刷新二维码</button>
+            <button type="button" id="biliQrCancelBtn" class="ghost-btn small">取消</button>
+          </div>
+        </div>
+        <details class="drawer-subdetails">
+          <summary>手动粘贴 SESSDATA Cookie</summary>
+          <div class="drawer-subbody">
+            <label for="setBiliCookie">SESSDATA 值</label>
+            <input id="setBiliCookie" type="text" placeholder="粘贴 SESSDATA 值" />
+          </div>
+        </details>
+      </section>
+
+      <section class="drawer-card">
+        <div class="drawer-card-head">
+          <h3>诊断与崩溃日志</h3>
+          <span id="diagCount" class="status-pill">0 条异常</span>
+        </div>
+        <pre id="diagPreview" class="diag-preview">正在收集环境与运行日志…</pre>
+        <div class="diag-actions">
+          <button type="button" id="copyDiagBtn" class="primary small">一键复制报告</button>
+          <button type="button" id="reportIssueBtn" class="ghost-btn small">上报 Issue</button>
+          <button type="button" id="clearDiagBtn" class="ghost-btn small">清空</button>
+        </div>
+      </section>
+
+      <details class="drawer-card drawer-advanced">
+        <summary class="drawer-adv-summary">
+          <span>高级网络与开发选项</span>
+          <em class="log-badge">自动配置</em>
+        </summary>
+        <div class="drawer-subbody">
+          <label for="setNativeUrl">原生播放器桥接地址</label>
+          <input id="setNativeUrl" type="text" placeholder="http://127.0.0.1:8788" />
+          <label for="setProxyUrl">本地代理地址</label>
+          <input id="setProxyUrl" type="text" placeholder="http://localhost:8787" />
+          <label for="setIssueUrl">Issue 上报地址（可选）</label>
+          <input id="setIssueUrl" type="text" placeholder="https://github.com/owner/repo/issues/new" />
+        </div>
+      </details>
+    </div>
+  </aside>
+
+  <div id="toastWrap" class="toast-wrap"></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/flv.js@1.6.2/dist/flv.min.js"
+    onerror="this.onerror=null;var s=document.createElement('script');s.src='https://unpkg.com/flv.js@1.6.2/dist/flv.min.js';document.head.appendChild(s);"></script>
+  <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.13/dist/hls.min.js"
+    onerror="this.onerror=null;var s=document.createElement('script');s.src='https://unpkg.com/hls.js@1.5.13/dist/hls.min.js';document.head.appendChild(s);"></script>
+  <script src="js/qr.js?v=20261217-37"></script>
+  <script src="js/platforms.js?v=20261217-37"></script>
+  <script src="js/danmu.js?v=20261217-37"></script>
+  <script src="js/player.js?v=20261217-37"></script>
+  <script src="js/app.js?v=20261217-37"></script>
+</body>
+</html>

@@ -1,0 +1,19 @@
+# Runtime logs & temp
+.run/
+dist/
+*.log
+
+# Node
+node_modules/
+
+# Rust build output
+native/livehub-player/target/
+
+# Third-party shader downloads (fetch via `npm run shaders`)
+tools/shaders/*.glsl
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

@@ -1,0 +1,132 @@
+# LiveHub
+
+跨平台聚合直播播放器。支持 **B 站 / 斗鱼 / 虎牙 / 抖音** 四大平台选台、搜索、多线路自动回退与实时弹幕，默认内置 **Rust + `libmpv` 原生画质引擎**（支持 FSRCNNX 超分、Anime4K 动画增强、时间插值补帧、GPU 原生弹幕合成与低延迟自动追帧），并提供零 npm 依赖的亮/暗双色多平台响应式前端。
+
+> GitHub 仓库：https://github.com/yang316/livehub
+
+## 核心特性
+
+- **多平台播放内核**
+  - **内置 libmpv 原生宿主（默认）**：`native/livehub-player/` 在进程内直连 `libmpv render API + OpenGL`，无需安装外部 `mpv` 命令；切档不重启进程，支持 6 档画质预设、掉帧自动降档与多线路故障切换。
+  - **Linux 单窗口内嵌桌面壳**：`npm run desktop` 通过 GTK 3 + WebKit2GTK 4.1 + `GtkGLArea` 将 `libmpv` 画面直接嵌入主窗口播放舞台，并在 `libmpv` OpenGL 管线内使用 `osd-overlay`（`libass`）GPU 渲染滚动弹幕，开启超分与补帧时弹幕依然满帧流畅。
+  - **网页播放与轻量滤镜**：桌面/移动端/平板浏览器或无原生引擎环境下自动回退至 `flv.js` / `hls.js`，支持 WebGL2 单 pass 锐化/暖色/鲜艳滤镜与 CSS 合成器自动回退，6 档画质预设在非全屏和移动设备上同样可用。
+  - **外部 mpv 回退（可选）**：显式运行 `npm run start:mpv` 或 `--core mpv` 可使用系统 `mpv`。
+- **现代直播工作台界面（亮/暗双主题 · 多平台适配）**
+  - **多端响应式布局**：自动识别或手动切换 **桌面（左侧导航栏） / 移动触控（底部导航栏） / Android TV（10-Foot 遥控器方向键空间导航）**；浅色/深色主题单帧瞬切，并与 Linux 内嵌壳同步。
+  - **四视图 hash 路由**：`#/home`（发现与高密度卡片网格）、`#/favorites`（带主播头像的收藏管理）、`#/history`（独立最近观看记录）、`#/watch`（直播舞台 + 实时弹幕侧栏）以及切页保留播放的底部迷你播放器。
+  - **B 站风格播放器交互**：
+    - 视频内自动隐藏悬浮控制条：极简无框清晰度 / 精简「线路 1 / 线路 2」 / 画质档位选择，右侧统一为 **三态弹幕图标（半屏 / 全屏 / 关闭）+ 弹幕高级设置 + 竖向悬浮音量 + 视频流信息 HUD + 全屏图标**。
+    - 舞台手势调节：左半屏上下滑动调画面亮度（`20%–100%`），右半屏上下滑动调音量（`0%–100%`），屏幕中央实时显示手势 HUD。
+    - 右键菜单与实时视频流信息面板：查看引擎、源分辨率 → 渲染分辨率、源帧率 → 实时输出帧率与显示器刷新率、着色器/补帧管线状态、实时码率、硬解方式、丢帧数与缓冲秒数。
+- **B 站扫码登录（解锁原画 / 蓝光）**
+  - 内置零依赖 ISO 18004 二维码编码器（`js/qr.js`），在设置抽屉直接使用 B 站 App 扫码登录并自动保存 `SESSDATA`（仅保存在本机浏览器），也支持手动粘贴 Cookie。
+- **诊断与崩溃日志**
+  - 设置抽屉内置运行环境、前端异常、原生宿主状态收集与自动脱敏，一键复制 Markdown 诊断报告或直接跳转 GitHub Issues 上报。
+
+## 下载 Release 预编译包
+
+前往 [GitHub Releases](https://github.com/yang316/livehub/releases) 下载对应平台的发布压缩包（需要本机已安装 Node.js 18+）：
+
+| 平台 | 发布包 | 说明 |
+| --- | --- | --- |
+| **Linux x86_64** | `livehub-v*-linux-x64.tar.gz` | 含预编译 `bin/livehub-player`（支持 `--embed` 单窗口桌面壳），运行 `./livehub-desktop.sh` 或 `./livehub-web.sh` |
+| **Windows x86_64** | `livehub-v*-windows-x64.zip` | 含预编译 `bin/livehub-player.exe` 与 `libmpv-2.dll`，双击 `LiveHub.bat` 启动 |
+| **macOS Apple Silicon** | `livehub-v*-macos-arm64.tar.gz` | 含预编译 `bin/livehub-player`（需 `brew install mpv` 提供 `libmpv`），运行 `./LiveHub.command` |
+| **通用 Web / Android (Termux)** | `livehub-v*-web-portable.zip` / `.tar.gz` | 纯 Node.js + Web 前端便携包，无需编译，适合 Android / Termux / 平板 / TV 浏览器 |
+
+> 提示：如需 FSRCNNX 超分与 Anime4K 动画增强着色器，解压后在目录内执行一次 `npm run shaders` 即可自动下载到 `tools/shaders/`。
+
+## 从源码快速开始
+
+环境要求：
+- **Node.js 18+**（项目零 npm 运行依赖，无需 `npm install`）；
+- **原生播放器构建依赖**（仅源码构建需要）：Rust stable + Cargo、`libmpv` 开发库；
+- **Linux 单窗口内嵌壳依赖**：GTK 3、WebKit2GTK 4.1 开发库（`pkg-config webkit2gtk-4.1`）以及 X11/Wayland 合成器。
+
+### 一键启动
+
+```bash
+# 浏览器 UI + 原生 libmpv 窗口（缺二进制时自动 cargo build）
+npm start
+
+# Linux 单窗口内嵌桌面壳（GTK + WebKit2GTK + GLArea）
+npm run desktop
+
+# 获取 FSRCNNX / Anime4K 超分着色器
+npm run shaders
+```
+
+`npm start` 默认启动：
+- Web UI / 本地代理：`http://127.0.0.1:8095`
+- 内置 libmpv 原生核心：`http://127.0.0.1:8788`
+
+常用参数变体：
+
+```bash
+npm start -- --profile quality --open
+npm start -- --proxy-port 8095 --core-port 8788
+npm run desktop -- --profile quality
+npm run start:mpv   # 显式使用系统外部 mpv 回退
+```
+
+### 分开启动与局域网访问
+
+```bash
+node tools/native-core.js
+node tools/proxy.js 8095 .
+```
+
+默认仅监听 `127.0.0.1`。如确需局域网/手机/TV 访问，请显式设置 `LIVEHUB_PROXY_HOST=0.0.0.0` 并自行评估网络安全风险。
+
+## 画质增强档位
+
+| 档位 | 原生 libmpv 管线 | 适用场景 |
+| --- | --- | --- |
+| `low` | 小缓存、bilinear、低延迟追帧 | 弱 GPU / 极低延迟 |
+| `balanced` | 硬解 + deband + 轻度锐化 | 日常默认推荐 |
+| `quality` | FSRCNNX x2 8-0-4-1 超分（含 1:1 窗口强制超采） | 独显 / 高性能核显 |
+| `smooth` | `display-resample` + `tscale=linear` 补帧 | 24/30fps 直播流 |
+| `anime` | Anime4K CNN 画质链 | 动画 / 二次元内容 |
+| `ultra` | FSRCNNX x2 HQ + 时间插值补帧 | 高负载，建议独显 |
+
+掉帧自动降档路径：`ultra -> quality -> balanced -> low`，`smooth / anime -> balanced -> low`。
+
+## 平台取流与弹幕协议
+
+- **B 站**：解析 `playurl_info` 全量 CDN 线路，默认原画并严格按 `accept_qn` 展示可用清晰度；支持 WBI 签名、`-352` 自动续签重试、扫码登录 `SESSDATA` 透传；弹幕为 16 字节大端二进制帧 + zlib 解压（`protover=2`）。
+- **虎牙**：`anonymousLogin` 匿名观众身份隔离 + 原生 WUP（TUP3）`getCdnTokenInfoEx` 签名，支持 `fm` 模板回退与 HLS 独立签名，自动补齐 HYSDK UA 与房间 Referer；弹幕为 JCE/Tars 二进制协议。
+- **斗鱼**：`getEncryption` + `getH5PlayV1` 签名取流，兼容 `multirates` 多画质与多 CDN；弹幕为 WebSocket STT 文本协议与私有二进制帧。
+- **抖音**：解析 `live_core_sdk_data` `main`/`backup` 与旧版流结构；弹幕为 protobuf `PushFrame` + gzip 解压与 ACK/心跳。
+
+## 本地打包与测试
+
+```bash
+# 运行全部 Node 单元测试（175 项）
+npm test
+
+# 构建发布版原生二进制并运行 Rust 单元测试（18 项）
+npm run native:build:release
+npm run native:test
+
+# 本地打包当前平台 Release 压缩包到 dist/
+npm run package -- --platform linux-x64 --binary native/livehub-player/target/release/livehub-player
+npm run package -- --platform web-portable
+```
+
+## 架构概览
+
+```text
+Web UI (index.html + css/app.css + js/app.js + js/qr.js)
+  ├─ js/platforms.js   四平台选台 / 搜索 / 取流 / 弹幕协议
+  ├─ js/player.js      flv.js / hls.js 播放、线路回退、WebGL2 / CSS 滤镜
+  ├─ js/danmu.js       Canvas 2D 离屏精灵弹幕引擎
+  └─ HTTP 127.0.0.1:8788
+       ├─ tools/native-core.js ──(JSON Lines stdio)──▶ livehub-player (Rust + libmpv + GPU OSD 弹幕)
+       └─ tools/mpv-core.js    ──(可选外部回退)──────▶ mpv
+```
+
+`tools/proxy.js` 提供静态资源托管、跨域流代理、B 站扫码登录代理（`/bili-qr/*`）及本地 WebSocket 弹幕代理；`tools/native-core.js` 提供 `/health`、`/status`、`/diagnostics`、`/play`、`/profile`、`/volume`、`/danmu`、`/danmu-config`、`/stop` 等统一 HTTP API。
+
+## 许可证
+
+本项目采用 [MIT License](LICENSE) 开源。第三方着色器（FSRCNNX、Anime4K）与系统动态库（libmpv、FFmpeg）的许可证遵循各自上游项目协议。

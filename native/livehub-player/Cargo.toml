@@ -1,0 +1,37 @@
+[package]
+name = "livehub-player"
+version = "0.3.0"
+edition = "2021"
+description = "LiveHub 原生播放器：libmpv render API + OpenGL 渲染验证宿主"
+license = "MIT"
+
+[features]
+default = ["desktop"]
+desktop = [
+    "dep:gdk",
+    "dep:glib",
+    "dep:gtk",
+    "dep:libc",
+    "dep:libloading",
+    "dep:webkit2gtk",
+]
+
+[dependencies]
+glutin = "0.32.3"
+glutin-winit = "0.5.0"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+winit = { version = "0.30.13", default-features = false, features = ["rwh_06", "x11", "wayland", "wayland-dlopen", "wayland-csd-adwaita"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gdk = { version = "0.18", optional = true }
+glib = { version = "0.18", optional = true }
+gtk = { version = "0.18", optional = true }
+libc = { version = "0.2", optional = true }
+libloading = { version = "0.8.9", optional = true }
+webkit2gtk = { version = "2.0", features = ["v2_40"], optional = true }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true

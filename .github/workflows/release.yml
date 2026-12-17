@@ -1,0 +1,207 @@
+name: Release Multi-Platform Packages
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v0.3.0)"
+        required: true
+        default: "v0.3.0"
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    name: Node & UI Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm test
+
+  build-linux:
+    name: Build Linux x64 (Desktop Embed + Native libmpv)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install Linux GTK3 / WebKit2GTK / libmpv dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libmpv-dev \
+            libgtk-3-dev \
+            libwebkit2gtk-4.1-dev \
+            libgl1-mesa-dev \
+            libegl1-mesa-dev \
+            pkg-config
+      - name: Run Rust unit tests
+        run: npm run native:test
+      - name: Build release binary
+        run: npm run native:build:release
+      - name: Package Linux x64 release
+        run: |
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          node tools/package-release.js \
+            --platform linux-x64 \
+            --version "${TAG#v}" \
+            --binary native/livehub-player/target/release/livehub-player
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-linux-x64
+          path: dist/*.tar.gz
+
+  build-macos:
+    name: Build macOS arm64 (Native libmpv)
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install libmpv via Homebrew
+        run: brew install mpv
+      - name: Build release binary
+        env:
+          RUSTFLAGS: "-L /opt/homebrew/lib -C link-arg=-Wl,-rpath,/opt/homebrew/lib"
+          LIBRARY_PATH: "/opt/homebrew/lib"
+        run: cargo build --release --no-default-features --manifest-path native/livehub-player/Cargo.toml
+      - name: Package macOS arm64 release
+        run: |
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          node tools/package-release.js \
+            --platform macos-arm64 \
+            --version "${TAG#v}" \
+            --binary native/livehub-player/target/release/livehub-player
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-macos-arm64
+          path: dist/*.tar.gz
+
+  build-windows:
+    name: Build Windows x64 (Native libmpv + bundled DLL)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Download libmpv-dev for Windows x64 and generate mpv.lib
+        shell: pwsh
+        run: |
+          $headers = @{ "User-Agent" = "LiveHub-CI" }
+          $releases = Invoke-RestMethod -Uri "https://api.github.com/repos/shinchiro/mpv-winbuild-cmake/releases?per_page=10" -Headers $headers
+          $asset = $null
+          foreach ($rel in $releases) {
+            $asset = $rel.assets | Where-Object { $_.name -match '^mpv-dev-x86_64-\d+.*\.7z$' } | Select-Object -First 1
+            if ($asset) { break }
+          }
+          if (-not $asset) { throw "Could not find mpv-dev-x86_64 .7z asset" }
+          Write-Host "Downloading $($asset.name) from $($asset.browser_download_url)"
+          New-Item -ItemType Directory -Force -Path mpv-dev | Out-Null
+          Invoke-WebRequest -Uri $asset.browser_download_url -OutFile mpv-dev/mpv-dev.7z
+          7z x mpv-dev/mpv-dev.7z -ompv-dev -y | Out-Null
+          $defFile = Get-ChildItem -Path mpv-dev -Recurse -Filter "mpv.def" | Select-Object -First 1
+          $dllFile = Get-ChildItem -Path mpv-dev -Recurse -Include "libmpv-2.dll","mpv-2.dll" | Select-Object -First 1
+          if (-not $defFile -or -not $dllFile) { throw "Missing mpv.def or libmpv-2.dll in mpv-dev archive" }
+          $libDir = (Resolve-Path mpv-dev).Path
+          & lib.exe "/def:$($defFile.FullName)" "/name:$($dllFile.Name)" "/out:$libDir\mpv.lib" "/machine:x64"
+          if ($LASTEXITCODE -ne 0) { throw "lib.exe failed" }
+          Copy-Item $dllFile.FullName "$libDir\$($dllFile.Name)" -Force
+          "MPV_LIB_DIR=$libDir" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "MPV_DLL_NAME=$($dllFile.Name)" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Build release binary
+        shell: pwsh
+        env:
+          RUSTFLAGS: "-L native=${{ env.MPV_LIB_DIR }}"
+        run: cargo build --release --no-default-features --manifest-path native/livehub-player/Cargo.toml
+      - name: Package Windows x64 release
+        shell: pwsh
+        run: |
+          $tag = "${{ github.event.inputs.tag || github.ref_name }}"
+          $ver = $tag -replace '^v', ''
+          node tools/package-release.js `
+            --platform windows-x64 `
+            --version "$ver" `
+            --binary native/livehub-player/target/release/livehub-player.exe `
+            --extra-bin "$env:MPV_LIB_DIR/$env:MPV_DLL_NAME"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-windows-x64
+          path: dist/*.zip
+
+  build-portable:
+    name: Build Universal Web / Android (Termux) Portable
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Package Web Portable release
+        run: |
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          node tools/package-release.js \
+            --platform web-portable \
+            --version "${TAG#v}" \
+            --format both
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-web-portable
+          path: |
+            dist/*.tar.gz
+            dist/*.zip
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: [test, build-linux, build-macos, build-windows, build-portable]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+      - name: Generate SHA256SUMS.txt
+        run: |
+          cd release-assets
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          NOTES=$(cat <<'EOF'
+          ## LiveHub Release
+
+          ### 包含发布包
+          - **Linux x86_64** (`livehub-*-linux-x64.tar.gz`)：内置 `livehub-player`（支持 GTK3 + WebKit2GTK + GLArea 单窗口内嵌壳与 libmpv GPU 弹幕），解压后运行 `./livehub-desktop.sh` 或 `./livehub-web.sh`。
+          - **Windows x86_64** (`livehub-*-windows-x64.zip`)：内置 `livehub-player.exe` 与 `libmpv-2.dll`，双击 `LiveHub.bat` 即可启动。
+          - **macOS Apple Silicon** (`livehub-*-macos-arm64.tar.gz`)：内置 `livehub-player`（需先安装 `brew install mpv`），运行 `./LiveHub.command`。
+          - **通用 Web / Android (Termux)** (`livehub-*-web-portable.zip` / `.tar.gz`)：零编译便携版，支持 Android / 平板 / TV 与任意支持 Node.js 18+ 的系统。
+
+          > 首次启用超分 / Anime4K 画质增强时，请在解压目录执行 `npm run shaders` 下载着色器文件。
+          EOF
+          )
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-assets/* --clobber
+          else
+            gh release create "$TAG" release-assets/* \
+              --title "LiveHub $TAG" \
+              --notes "$NOTES"
+          fi

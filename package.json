@@ -1,0 +1,34 @@
+{
+  "name": "livehub",
+  "version": "0.3.0",
+  "description": "跨平台聚合直播播放器：内置 libmpv 原生画质核心（超分/补帧/GPU弹幕）+ 多平台响应式 Web 选台",
+  "license": "MIT",
+  "homepage": "https://github.com/yang316/livehub#readme",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/yang316/livehub.git"
+  },
+  "bugs": {
+    "url": "https://github.com/yang316/livehub/issues"
+  },
+  "scripts": {
+    "start": "node tools/start.js",
+    "desktop": "node tools/start.js --desktop",
+    "start:desktop": "node tools/start.js --desktop",
+    "start:native": "node tools/start.js --core native",
+    "start:mpv": "node tools/start.js --core mpv",
+    "web": "node tools/proxy.js 8095 .",
+    "core": "node tools/mpv-core.js",
+    "core:native": "node tools/native-core.js",
+    "shaders": "node tools/fetch-shaders.js",
+    "package": "node tools/package-release.js",
+    "test": "node --test tools/*.test.js",
+    "native:build": "cargo build --manifest-path native/livehub-player/Cargo.toml",
+    "native:build:release": "cargo build --release --manifest-path native/livehub-player/Cargo.toml",
+    "native:test": "cargo test --manifest-path native/livehub-player/Cargo.toml",
+    "native:run": "cargo run --manifest-path native/livehub-player/Cargo.toml --"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
