@@ -42,7 +42,7 @@
   var UI_MODE_KEY = 'livehub_ui_mode';
   var CRASH_LOG_KEY = 'livehub_crash_logs';
   var ISSUE_URL_KEY = 'livehub_issue_url';
-  var DEFAULT_ISSUE_URL = 'https://github.com/yang316/livehub/issues/new';
+  var DEFAULT_ISSUE_URL = 'https://github.com/wildalley/livehub/issues/new';
   var SEARCH_BTN_TEXT = '搜索';
 
   var DANMU_STATUS_LABELS = {

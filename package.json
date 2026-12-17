@@ -3,13 +3,13 @@
   "version": "0.3.0",
   "description": "跨平台聚合直播播放器：内置 libmpv 原生画质核心（超分/补帧/GPU弹幕）+ 多平台响应式 Web 选台",
   "license": "MIT",
-  "homepage": "https://github.com/yang316/livehub#readme",
+  "homepage": "https://github.com/wildalley/livehub#readme",
   "repository": {
     "type": "git",
-    "url": "https://github.com/yang316/livehub.git"
+    "url": "https://github.com/wildalley/livehub.git"
   },
   "bugs": {
-    "url": "https://github.com/yang316/livehub/issues"
+    "url": "https://github.com/wildalley/livehub/issues"
   },
   "scripts": {
     "start": "node tools/start.js",

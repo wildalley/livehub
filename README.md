@@ -2,7 +2,7 @@
 
 跨平台聚合直播播放器。支持 **B 站 / 斗鱼 / 虎牙 / 抖音** 四大平台选台、搜索、多线路自动回退与实时弹幕，默认内置 **Rust + `libmpv` 原生画质引擎**（支持 FSRCNNX 超分、Anime4K 动画增强、时间插值补帧、GPU 原生弹幕合成与低延迟自动追帧），并提供零 npm 依赖的亮/暗双色多平台响应式前端。
 
-> GitHub 仓库：https://github.com/yang316/livehub
+> GitHub 仓库：https://github.com/wildalley/livehub
 
 ## 核心特性
 
@@ -25,7 +25,7 @@
 
 ## 下载 Release 预编译包
 
-前往 [GitHub Releases](https://github.com/yang316/livehub/releases) 下载对应平台的发布压缩包（需要本机已安装 Node.js 18+）：
+前往 [GitHub Releases](https://github.com/wildalley/livehub/releases) 下载对应平台的发布压缩包（需要本机已安装 Node.js 18+）：
 
 | 平台 | 发布包 | 说明 |
 | --- | --- | --- |
