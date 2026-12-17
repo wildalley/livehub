@@ -19,8 +19,8 @@ use crate::mpv_ffi::{
     MpvCore, MpvGetProcAddress, MpvRenderContext, MPV_RENDER_UPDATE_FRAME,
 };
 use crate::player::{
-    build_core, initial_play_request, spawn_player, CoreOutput, PlayerCommand, PlayerHandle,
-    PlayerOptions, RenderTelemetry,
+    build_core, initial_play_request, spawn_player, CoreOutput, PlayerCommand, PlayerEvent,
+    PlayerHandle, PlayerOptions, PlayerRequest, RenderTelemetry,
 };
 
 const GL_COLOR_BUFFER_BIT: u32 = 0x0000_4000;
@@ -327,6 +327,7 @@ fn initialize_render(
     options: &CliOptions,
     shader_map: &BTreeMap<String, PathBuf>,
     gl_area: &gtk::GLArea,
+    hooks: &HookSlots,
 ) -> Result<(RenderState, Receiver<()>), String> {
     gl_area.make_current();
     if let Some(err) = gl_area.error() {
@@ -365,7 +366,11 @@ fn initialize_render(
         telemetry.set_display_hz(hz);
     }
 
-    let (events_tx, events_rx) = if options.control_stdio {
+    let external_events = hooks.events.borrow_mut().take();
+    let use_stdio = external_events.is_none() && options.control_stdio;
+    let (events_tx, events_rx) = if let Some(tx) = external_events {
+        (Some(tx), None)
+    } else if use_stdio {
         let (tx, rx) = mpsc::channel();
         (Some(tx), Some(rx))
     } else {
@@ -391,12 +396,11 @@ fn initialize_render(
         let deadline = options
             .duration
             .map(|seconds| Instant::now() + Duration::from_secs_f64(seconds));
-        let on_exit = Some(Box::new(|| {
-            glib::MainContext::default().invoke(|| {
-                gtk::main_quit();
-            });
-        }) as Box<dyn Fn() + Send + 'static>);
+        let on_exit = hooks.on_exit.borrow_mut().take();
         let _ = control::spawn_stdio_bridge(player.sender(), events_rx, deadline, on_exit);
+    }
+    if let Some(on_player) = hooks.on_player.borrow_mut().take() {
+        on_player(player.sender());
     }
 
     if !options.urls.is_empty() {
@@ -420,40 +424,79 @@ fn initialize_render(
     ))
 }
 
-pub fn run_embed(
-    options: CliOptions,
-    shader_map: BTreeMap<String, PathBuf>,
-) -> Result<(), String> {
-    gtk::init().map_err(|err| format!("GTK 初始化失败：{err}"))?;
+/// 外部宿主（如 Tauri 桌面壳）接入内嵌播放层时提供的回调。
+/// `events` 为 Some 时播放器事件直接发往该通道（进程内桥接），否则在
+/// `options.control_stdio` 为真时沿用 stdio JSON Lines 桥。
+#[derive(Default)]
+pub struct EmbedHooks {
+    pub events: Option<mpsc::Sender<PlayerEvent>>,
+    pub on_player: Option<Box<dyn FnOnce(mpsc::Sender<PlayerRequest>)>>,
+    pub on_fatal: Option<Box<dyn Fn(String)>>,
+    pub on_exit: Option<Box<dyn Fn() + Send + 'static>>,
+}
 
+struct HookSlots {
+    events: RefCell<Option<mpsc::Sender<PlayerEvent>>>,
+    on_player: RefCell<Option<Box<dyn FnOnce(mpsc::Sender<PlayerRequest>)>>>,
+    on_fatal: Option<Box<dyn Fn(String)>>,
+    on_exit: RefCell<Option<Box<dyn Fn() + Send + 'static>>>,
+}
+
+/// 已接入窗口的内嵌播放层：GLArea 位于透明 WebView 之下，只在页面上报的舞台矩形内绘制。
+pub struct EmbeddedPlayer {
+    shared: Rc<RefCell<ShellState>>,
+    overlay: gtk::Overlay,
+    gl_area: gtk::GLArea,
+}
+
+impl EmbeddedPlayer {
+    /// 承载 GLArea 与 WebView 的容器，由调用方放入窗口。
+    pub fn overlay(&self) -> &gtk::Overlay {
+        &self.overlay
+    }
+
+    /// 首次 show_all 之后调用：GLArea 已 realize，隐藏到页面上报舞台为止。
+    pub fn hide_stage(&self) {
+        self.gl_area.set_visible(false);
+    }
+
+    pub fn take_fatal_error(&self) -> Option<String> {
+        self.shared.borrow_mut().fatal_error.take()
+    }
+
+    pub fn shutdown(&self) {
+        self.shared.borrow_mut().shutdown(&self.gl_area);
+    }
+}
+
+/// 把 libmpv 内嵌层接到现有 GTK 窗口与 WebKit 视图上（不负责把容器放进窗口）。
+pub fn attach(
+    window: &gtk::Window,
+    webview: &webkit2gtk::WebView,
+    options: &CliOptions,
+    shader_map: &BTreeMap<String, PathBuf>,
+    hooks: EmbedHooks,
+) -> Result<EmbeddedPlayer, String> {
     // GTK loads the user's locale at startup. libmpv requires C numeric formatting.
     if unsafe { libc::setlocale(libc::LC_NUMERIC, c"C".as_ptr()) }.is_null() {
         return Err("无法将 libmpv 所需的 LC_NUMERIC 设置为 C".to_string());
     }
 
-    if let Some(screen) = gdk::Screen::default() {
-        let provider = gtk::CssProvider::new();
-        if let Err(err) = provider.load_from_data(b"window { background-color: #090b0f; }") {
-            eprintln!("[livehub-native] GTK 主题样式加载失败：{err}");
-        }
-        gtk::StyleContext::add_provider_for_screen(
-            &screen,
-            &provider,
-            gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
-        );
-    }
+    let core = build_core(options, CoreOutput::Window)?;
+    let hooks = Rc::new(HookSlots {
+        events: RefCell::new(hooks.events),
+        on_player: RefCell::new(hooks.on_player),
+        on_fatal: hooks.on_fatal,
+        on_exit: RefCell::new(hooks.on_exit),
+    });
 
-    let core = build_core(&options, CoreOutput::Window)?;
-    let window = gtk::Window::new(gtk::WindowType::Toplevel);
-    window.set_title(&options.title);
-    window.set_default_size(1280, 800);
     if let Some(screen) = gdk::Screen::default() {
         if let Some(visual) = screen.rgba_visual() {
             window.set_visual(Some(&visual));
         }
     }
     window.set_app_paintable(true);
-    let bg_rgb = Rc::new(Cell::new((11.0 / 255.0, 13.0 / 255.0, 18.0 / 255.0)));
+    let bg_rgb = Rc::new(Cell::new(THEME_BG_DARK));
     let bg_for_draw = bg_rgb.clone();
     window.connect_draw(move |_, cr| {
         let (r, g, b) = bg_for_draw.get();
@@ -461,12 +504,10 @@ pub fn run_embed(
         let _ = cr.paint();
         glib::Propagation::Proceed
     });
-    window.connect_delete_event(|_, _| {
-        gtk::main_quit();
-        glib::Propagation::Stop
-    });
 
     let overlay = gtk::Overlay::new();
+    overlay.set_hexpand(true);
+    overlay.set_vexpand(true);
     let stage_rect = Rc::new(Cell::new(StageRect::default()));
 
     let gl_area = gtk::GLArea::new();
@@ -511,6 +552,7 @@ pub fn run_embed(
     let realize_shared = shared.clone();
     let realize_options = options.clone();
     let realize_shaders = shader_map.clone();
+    let realize_hooks = hooks.clone();
     gl_area.connect_realize(move |area| {
         let core = {
             let mut state = realize_shared.borrow_mut();
@@ -522,7 +564,7 @@ pub fn run_embed(
         let Some(core) = core else {
             return;
         };
-        match initialize_render(core, &realize_options, &realize_shaders, area) {
+        match initialize_render(core, &realize_options, &realize_shaders, area, &realize_hooks) {
             Ok((render, update_rx)) => {
                 // 对齐 GTK/Wayland VSync 帧时钟，避免 8ms 轮询与 WebView 合成错相导致抖动
                 let tick = area.add_tick_callback(move |area, _clock| {
@@ -541,10 +583,10 @@ pub fn run_embed(
             }
             Err(err) => {
                 eprintln!("[livehub-native] 内嵌渲染初始化失败：{err}");
-                let mut state = realize_shared.borrow_mut();
-                state.fatal_error = Some(err);
-                drop(state);
-                gtk::main_quit();
+                realize_shared.borrow_mut().fatal_error = Some(err.clone());
+                if let Some(on_fatal) = realize_hooks.on_fatal.as_ref() {
+                    on_fatal(err);
+                }
             }
         }
     });
@@ -625,7 +667,9 @@ pub fn run_embed(
         glib::Propagation::Stop
     });
 
-    let manager = webkit2gtk::UserContentManager::new();
+    let manager = webview
+        .user_content_manager()
+        .ok_or_else(|| "WebView 缺少 UserContentManager".to_string())?;
     if !manager.register_script_message_handler("livehub") {
         return Err("注册 WebKit 消息通道失败".to_string());
     }
@@ -664,11 +708,12 @@ pub fn run_embed(
                 }
                 Some("theme") => {
                     if let Some(dark) = message.get("dark").and_then(|value| value.as_bool()) {
-                        let next = if dark {
-                            (11.0 / 255.0, 13.0 / 255.0, 18.0 / 255.0)
-                        } else {
-                            (246.0 / 255.0, 244.0 / 255.0, 240.0 / 255.0)
-                        };
+                        // 优先使用页面传来的实际底色（CSS --bg），保证与网页主题完全一致
+                        let next = message
+                            .get("bg")
+                            .and_then(|value| value.as_str())
+                            .and_then(parse_hex_rgb)
+                            .unwrap_or(if dark { THEME_BG_DARK } else { THEME_BG_LIGHT });
                         bg_for_msg.set(next);
                         if let Some(window) = window_for_msg.upgrade() {
                             window.queue_draw();
@@ -680,7 +725,6 @@ pub fn run_embed(
         }
     });
 
-    let webview = webkit2gtk::WebView::with_user_content_manager(&manager);
     webview.set_hexpand(true);
     webview.set_vexpand(true);
     webview.set_halign(gtk::Align::Fill);
@@ -692,13 +736,14 @@ pub fn run_embed(
         }
     }
     webview.set_background_color(&gdk::RGBA::new(0.0, 0.0, 0.0, 0.0));
-    if let Some(settings) = WebViewExt::settings(&webview) {
+    if let Some(settings) = WebViewExt::settings(webview) {
         settings.set_media_playback_requires_user_gesture(false);
-        settings.set_enable_developer_extras(options.verbose);
-        settings.set_enable_write_console_messages_to_stdout(options.verbose);
+        if options.verbose {
+            settings.set_enable_developer_extras(true);
+            settings.set_enable_write_console_messages_to_stdout(true);
+        }
     }
-    overlay.add_overlay(&webview);
-    let ui_url_for_crash = options.ui_url.clone();
+    overlay.add_overlay(webview);
     let gl_for_crash = gl_area.downgrade();
     webview.connect_web_process_terminated(move |view, reason| {
         eprintln!("[livehub-native] WebView 渲染进程异常终止（{reason:?}），自动恢复界面");
@@ -706,31 +751,28 @@ pub fn run_embed(
             area.set_visible(false);
         }
         let view_weak = view.downgrade();
-        let url = ui_url_for_crash.clone();
         glib::timeout_add_local_once(Duration::from_millis(260), move || {
             if let Some(view) = view_weak.upgrade() {
-                view.load_uri(&url);
+                view.reload();
             }
         });
     });
-    webview.load_uri(&options.ui_url);
 
     // 窗口最大化 / 还原 / 全屏或尺寸变化时通知 WebView 重新上报舞台坐标并重排弹幕层
     let webview_for_state = webview.downgrade();
     let overlay_for_state = overlay.downgrade();
     let gl_for_state = gl_area.downgrade();
     window.connect_window_state_event(move |_, _| {
-        let wv = webview_for_state.clone();
-        let ov = overlay_for_state.clone();
-        let gl = gl_for_state.clone();
         for delay_ms in [60u64, 220u64] {
-            let wv = wv.clone();
-            let ov = ov.clone();
-            let gl = gl.clone();
+            let wv = webview_for_state.clone();
+            let ov = overlay_for_state.clone();
+            let gl = gl_for_state.clone();
             glib::timeout_add_local_once(Duration::from_millis(delay_ms), move || {
                 if let Some(webview) = wv.upgrade() {
-                    webview.run_javascript(
+                    webview.evaluate_javascript(
                         "window.dispatchEvent(new Event('resize'));",
+                        None,
+                        None,
                         None::<&gtk::gio::Cancellable>,
                         |_| {},
                     );
@@ -746,9 +788,56 @@ pub fn run_embed(
         glib::Propagation::Proceed
     });
 
-    window.add(&overlay);
+    Ok(EmbeddedPlayer {
+        shared,
+        overlay,
+        gl_area,
+    })
+}
+
+pub fn run_embed(
+    options: CliOptions,
+    shader_map: BTreeMap<String, PathBuf>,
+) -> Result<(), String> {
+    gtk::init().map_err(|err| format!("GTK 初始化失败：{err}"))?;
+
+    if let Some(screen) = gdk::Screen::default() {
+        let provider = gtk::CssProvider::new();
+        if let Err(err) = provider.load_from_data(b"window { background-color: #090b0f; }") {
+            eprintln!("[livehub-native] GTK 主题样式加载失败：{err}");
+        }
+        gtk::StyleContext::add_provider_for_screen(
+            &screen,
+            &provider,
+            gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
+        );
+    }
+
+    let window = gtk::Window::new(gtk::WindowType::Toplevel);
+    window.set_title(&options.title);
+    window.set_default_size(1280, 800);
+    window.connect_delete_event(|_, _| {
+        gtk::main_quit();
+        glib::Propagation::Stop
+    });
+
+    let manager = webkit2gtk::UserContentManager::new();
+    let webview = webkit2gtk::WebView::with_user_content_manager(&manager);
+    let hooks = EmbedHooks {
+        on_fatal: Some(Box::new(|_| gtk::main_quit())),
+        on_exit: Some(Box::new(|| {
+            glib::MainContext::default().invoke(|| {
+                gtk::main_quit();
+            });
+        })),
+        ..EmbedHooks::default()
+    };
+    let embedded = attach(&window, &webview, &options, &shader_map, hooks)?;
+    webview.load_uri(&options.ui_url);
+
+    window.add(embedded.overlay());
     window.show_all();
-    gl_area.set_visible(false);
+    embedded.hide_stage();
     if options.verbose {
         let backend = gdk::Display::default()
             .map(|display| format!("{:?}", display.backend()))
@@ -757,8 +846,7 @@ pub fn run_embed(
             .and_then(|screen| screen.rgba_visual())
             .is_some();
         eprintln!(
-            "[livehub-native] 内嵌壳已初始化：backend={backend} rgba_visual={has_rgba} gl_area_realized={} webview_realized={}",
-            gl_area.is_realized(),
+            "[livehub-native] 内嵌壳已初始化：backend={backend} rgba_visual={has_rgba} webview_realized={}",
             webview.is_realized()
         );
     }
@@ -778,11 +866,8 @@ pub fn run_embed(
 
     gtk::main();
 
-    let mut state = shared.borrow_mut();
-    state.shutdown(&gl_area);
-    let fatal_error = state.fatal_error.take();
-    drop(state);
-    if let Some(err) = fatal_error {
+    embedded.shutdown();
+    if let Some(err) = embedded.take_fatal_error() {
         return Err(err);
     }
     Ok(())
@@ -812,4 +897,35 @@ mod tests {
         assert!(parse_stage_rect("not-json").is_none());
     }
 
+}
+
+/// 与 css/app.css 中 --bg 保持一致的默认窗口底色（页面未传 bg 时使用）
+const THEME_BG_DARK: (f64, f64, f64) = (13.0 / 255.0, 14.0 / 255.0, 17.0 / 255.0);
+const THEME_BG_LIGHT: (f64, f64, f64) = (243.0 / 255.0, 244.0 / 255.0, 246.0 / 255.0);
+
+/// 解析 `#rrggbb` / `#rgb` 颜色为 0..1 的 RGB 三元组
+fn parse_hex_rgb(value: &str) -> Option<(f64, f64, f64)> {
+    let hex = value.trim().strip_prefix('#')?;
+    let expanded: String = match hex.len() {
+        3 => hex.chars().flat_map(|c| [c, c]).collect(),
+        6 => hex.to_string(),
+        _ => return None,
+    };
+    let channel = |i: usize| u8::from_str_radix(&expanded[i..i + 2], 16).ok().map(|v| v as f64 / 255.0);
+    Some((channel(0)?, channel(2)?, channel(4)?))
+}
+
+#[cfg(test)]
+mod theme_tests {
+    use super::parse_hex_rgb;
+
+    #[test]
+    fn parses_page_background_colors() {
+        assert_eq!(parse_hex_rgb("#ffffff"), Some((1.0, 1.0, 1.0)));
+        assert_eq!(parse_hex_rgb(" #000 "), Some((0.0, 0.0, 0.0)));
+        let (r, _, _) = parse_hex_rgb("#0d0e11").unwrap();
+        assert!((r - 13.0 / 255.0).abs() < 1e-9);
+        assert_eq!(parse_hex_rgb("rgb(1,2,3)"), None);
+        assert_eq!(parse_hex_rgb("#12345"), None);
+    }
 }

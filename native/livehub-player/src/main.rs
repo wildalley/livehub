@@ -1,14 +1,6 @@
-mod cli;
-mod control;
-mod danmu;
 #[cfg(all(target_os = "linux", feature = "desktop"))]
-mod embed;
-mod mpv_ffi;
-mod player;
-mod probe;
-mod probe_gl;
-mod profile;
-mod render;
+use livehub_player::embed;
+use livehub_player::{cli, control, player, probe, probe_gl, profile, render};
 
 use std::collections::BTreeMap;
 use std::env;

@@ -273,6 +273,18 @@ fn parse_control_line(line: &str) -> Result<(Option<String>, ControlAction), Str
     Ok((id, action))
 }
 
+/// 进程内桥接（Tauri 桌面壳）：把一条 JSON 控制命令解析为播放器请求。
+/// 与 stdio 协议共用同一套校验；ping / quit 由宿主自行处理，这里视为错误。
+pub fn parse_player_request(value: &Value) -> Result<PlayerRequest, String> {
+    let line = serde_json::to_string(value).map_err(|err| err.to_string())?;
+    match parse_control_line(&line)? {
+        (id, ControlAction::Player(command)) => Ok(PlayerRequest { id, command }),
+        (_, ControlAction::Ping) | (_, ControlAction::Quit) => {
+            Err("进程内桥接不支持 ping / quit 命令".to_string())
+        }
+    }
+}
+
 enum LineMessage {
     Line(String),
     Error(String),
