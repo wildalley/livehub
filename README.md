@@ -2,16 +2,24 @@
 
 跨平台聚合直播播放器。支持 **B 站 / 斗鱼 / 虎牙 / 抖音** 四大平台选台、搜索、多线路自动回退与实时弹幕，默认内置 **Rust + `libmpv` 原生画质引擎**（支持 FSRCNNX 超分、Anime4K 动画增强、时间插值补帧、GPU 原生弹幕合成与低延迟自动追帧），并提供零 npm 依赖的亮/暗双色多平台响应式前端。
 
+v0.4 起新增 **Tauri 2 桌面应用**：Web UI、代理、弹幕转发与 libmpv 原生播放都运行在同一个 Rust 进程里，**不再需要 Node.js**。
+
 > GitHub 仓库：https://github.com/wildalley/livehub
 
 ## 核心特性
 
+- **Tauri 2 桌面应用（v0.4 新增）**
+  - `src-tauri/` 单进程运行：用 Rust 移植了 `tools/proxy.js`（`/proxy`、`/stream` HLS 改写、`/ws` 弹幕转发、`/bili-qr/*`）与 `tools/native-core.js`（`/play`、`/status` 等同名 API），前端无需任何改动。
+  - Linux 下把 Tauri 窗口里的 WebView 移入 `GtkOverlay`，`libmpv` 的 `GtkGLArea` 垫在透明舞台之下，单窗口原生播放 + GPU 弹幕；页面除舞台外完全不透明，在开启窗口模糊的合成器（如 niri）下亮/暗主题也不会透出壁纸。
+  - 直播间深链：`#/watch?platform=huya&room=333003`，可作为启动参数（`livehub '#/watch?platform=huya&room=333003'`），后续用于手机 / 电视端启动。
 - **多平台播放内核**
   - **内置 libmpv 原生宿主（默认）**：`native/livehub-player/` 在进程内直连 `libmpv render API + OpenGL`，无需安装外部 `mpv` 命令；切档不重启进程，支持 6 档画质预设、掉帧自动降档与多线路故障切换。
   - **Linux 单窗口内嵌桌面壳**：`npm run desktop` 通过 GTK 3 + WebKit2GTK 4.1 + `GtkGLArea` 将 `libmpv` 画面直接嵌入主窗口播放舞台，并在 `libmpv` OpenGL 管线内使用 `osd-overlay`（`libass`）GPU 渲染滚动弹幕，开启超分与补帧时弹幕依然满帧流畅。
   - **网页播放与轻量滤镜**：桌面/移动端/平板浏览器或无原生引擎环境下自动回退至 `flv.js` / `hls.js`，支持 WebGL2 单 pass 锐化/暖色/鲜艳滤镜与 CSS 合成器自动回退，6 档画质预设在非全屏和移动设备上同样可用。
   - **外部 mpv 回退（可选）**：显式运行 `npm run start:mpv` 或 `--core mpv` 可使用系统 `mpv`。
 - **现代直播工作台界面（亮/暗双主题 · 多平台适配）**
+  - **频道色主题**：界面框架保持中性灰，强调色跟随当前平台（B站粉 / 斗鱼橙 / 虎牙黄 / 抖音青），切换平台时顶栏调台线随之扫过；红色只用于“直播中”和错误提示。
+  - **分组设置抽屉**：外观 / 播放 / 弹幕 / 账号 / 诊断 五个标签页，引擎状态按钮直达播放设置。
   - **多端响应式布局**：自动识别或手动切换 **桌面（左侧导航栏） / 移动触控（底部导航栏） / Android TV（10-Foot 遥控器方向键空间导航）**；浅色/深色主题单帧瞬切，并与 Linux 内嵌壳同步。
   - **四视图 hash 路由**：`#/home`（发现与高密度卡片网格）、`#/favorites`（带主播头像的收藏管理）、`#/history`（独立最近观看记录）、`#/watch`（直播舞台 + 实时弹幕侧栏）以及切页保留播放的底部迷你播放器。
   - **B 站风格播放器交互**：
@@ -25,10 +33,11 @@
 
 ## 下载 Release 预编译包
 
-前往 [GitHub Releases](https://github.com/wildalley/livehub/releases) 下载对应平台的发布压缩包（需要本机已安装 Node.js 18+）：
+前往 [GitHub Releases](https://github.com/wildalley/livehub/releases) 下载对应平台的发布压缩包（除 Tauri 桌面应用外，其余包需要本机已安装 Node.js 18+）：
 
 | 平台 | 发布包 | 说明 |
 | --- | --- | --- |
+| **Linux x86_64 · Tauri 桌面应用** | `livehub-app-v*-linux-x64.tar.gz` | 单个 `livehub` 可执行文件，无需 Node.js；需系统提供 `libmpv`、WebKitGTK 4.1（Arch：`mpv webkit2gtk-4.1`；Debian/Ubuntu：`libmpv2 libwebkit2gtk-4.1-0`） |
 | **Linux x86_64** | `livehub-v*-linux-x64.tar.gz` | 含预编译 `bin/livehub-player`（支持 `--embed` 单窗口桌面壳），运行 `./livehub-desktop.sh` 或 `./livehub-web.sh` |
 | **Windows x86_64** | `livehub-v*-windows-x64.zip` | 含预编译 `bin/livehub-player.exe` 与 `libmpv-2.dll`，双击 `LiveHub.bat` 启动 |
 | **macOS Apple Silicon** | `livehub-v*-macos-arm64.tar.gz` | 含预编译 `bin/livehub-player`（需 `brew install mpv` 提供 `libmpv`），运行 `./LiveHub.command` |
@@ -43,7 +52,22 @@
 - **原生播放器构建依赖**（仅源码构建需要）：Rust stable + Cargo、`libmpv` 开发库；
 - **Linux 单窗口内嵌壳依赖**：GTK 3、WebKit2GTK 4.1 开发库（`pkg-config webkit2gtk-4.1`）以及 X11/Wayland 合成器。
 
-### 一键启动
+### Tauri 桌面应用（推荐，Linux）
+
+```bash
+npm run app            # 构建并启动（cargo run --release）
+npm run app:build      # 仅构建：src-tauri/target/release/livehub
+npm run app:test       # Rust 单元测试
+
+# 开发：直接读取仓库里的前端文件，改完刷新即可，无需重新编译
+LIVEHUB_WEB_ROOT=$PWD ./src-tauri/target/release/livehub
+# 调试日志 + WebView 开发者工具
+LIVEHUB_VERBOSE=1 ./src-tauri/target/release/livehub
+```
+
+本地服务优先使用 `127.0.0.1:8095`（页面 + 代理）与 `127.0.0.1:8788`（原生播放 API），端口被占用时自动改用空闲端口。
+
+### 一键启动（Node 版）
 
 ```bash
 # 浏览器 UI + 原生 libmpv 窗口（缺二进制时自动 cargo build）
@@ -101,12 +125,15 @@ node tools/proxy.js 8095 .
 ## 本地打包与测试
 
 ```bash
-# 运行全部 Node 单元测试（175 项）
+# 运行全部 Node 单元测试（176 项）
 npm test
 
-# 构建发布版原生二进制并运行 Rust 单元测试（18 项）
+# 构建发布版原生二进制并运行 Rust 单元测试（19 项）
 npm run native:build:release
 npm run native:test
+
+# Tauri 应用的 Rust 单元测试（代理 / HLS 改写 / 弹幕转发 / 原生会话，20 项）
+npm run app:test
 
 # 本地打包当前平台 Release 压缩包到 dist/
 npm run package -- --platform linux-x64 --binary native/livehub-player/target/release/livehub-player
@@ -114,6 +141,19 @@ npm run package -- --platform web-portable
 ```
 
 ## 架构概览
+
+Tauri 桌面应用（单进程）：
+
+```text
+livehub (Rust · Tauri 2)
+  ├─ 127.0.0.1:8095  axum：Web UI（编译进二进制）+ /proxy /stream /ws /bili-qr/*
+  ├─ 127.0.0.1:8788  axum：原生播放 API（与 native-core.js 同名同字段）
+  └─ GTK 窗口
+       └─ GtkOverlay ─┬─ GtkGLArea  ← livehub-player（库形式：libmpv render API + GPU 弹幕）
+                      └─ WebKitGTK（透明舞台，页面其余部分不透明）
+```
+
+Node 版：
 
 ```text
 Web UI (index.html + css/app.css + js/app.js + js/qr.js)
@@ -126,6 +166,11 @@ Web UI (index.html + css/app.css + js/app.js + js/qr.js)
 ```
 
 `tools/proxy.js` 提供静态资源托管、跨域流代理、B 站扫码登录代理（`/bili-qr/*`）及本地 WebSocket 弹幕代理；`tools/native-core.js` 提供 `/health`、`/status`、`/diagnostics`、`/play`、`/profile`、`/volume`、`/danmu`、`/danmu-config`、`/stop` 等统一 HTTP API。
+
+## 路线图
+
+- **抖音账号功能（进行中）**：登录、关注的主播开播、推荐 / 关注短视频流、我的收藏夹 / 喜欢 / 作品（只读）。方案为隐藏窗口运行官方网页，由其自身完成请求签名与扫码登录；`src-tauri/src/douyin.rs` 中的桥接仍是实验代码，界面尚未接入。
+- **Android 手机 / 电视 APK**：基于同一套 Tauri 工程（电视版提供 Leanback 启动器与遥控器导航）。
 
 ## 许可证
 
