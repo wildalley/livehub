@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag (e.g. v0.3.0)"
+        description: "Release tag (e.g. v0.4.0)"
         required: true
-        default: "v0.3.0"
+        default: "v0.4.0"
 
 permissions:
   contents: write
@@ -58,6 +58,44 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: release-linux-x64
+          path: dist/*.tar.gz
+
+  build-tauri-linux:
+    name: Build Linux x64 Tauri App (single binary, no Node)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install Tauri / WebKit2GTK / libmpv dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libmpv-dev \
+            libgtk-3-dev \
+            libwebkit2gtk-4.1-dev \
+            libsoup-3.0-dev \
+            libjavascriptcoregtk-4.1-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            libgl1-mesa-dev \
+            libegl1-mesa-dev \
+            pkg-config
+      - name: Run Tauri app unit tests
+        run: cargo test --release --manifest-path src-tauri/Cargo.toml
+      - name: Build Tauri app
+        run: cargo build --release --manifest-path src-tauri/Cargo.toml
+      - name: Package Tauri app
+        run: |
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          NAME="livehub-app-${TAG}-linux-x64"
+          mkdir -p "dist/$NAME"
+          cp src-tauri/target/release/livehub "dist/$NAME/livehub"
+          cp src-tauri/icons/icon.png "dist/$NAME/livehub.png"
+          cp README.md LICENSE "dist/$NAME/"
+          tar -C dist -czf "dist/$NAME.tar.gz" "$NAME"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-tauri-linux-x64
           path: dist/*.tar.gz
 
   build-macos:
@@ -183,7 +221,7 @@ jobs:
 
   publish-release:
     name: Publish GitHub Release
-    needs: [test, build-linux, build-macos, build-windows, build-portable]
+    needs: [test, build-linux, build-tauri-linux, build-macos, build-windows, build-portable]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -205,6 +243,7 @@ jobs:
           ## LiveHub Release
 
           ### 包含发布包
+          - **Linux x86_64 · Tauri 桌面应用** (`livehub-app-*-linux-x64.tar.gz`)：单个 `livehub` 可执行文件，无需 Node.js；需系统 `libmpv` 与 WebKitGTK 4.1，解压后运行 `./livehub`。
           - **Linux x86_64** (`livehub-*-linux-x64.tar.gz`)：内置 `livehub-player`（支持 GTK3 + WebKit2GTK + GLArea 单窗口内嵌壳与 libmpv GPU 弹幕），解压后运行 `./livehub-desktop.sh` 或 `./livehub-web.sh`。
           - **Windows x86_64** (`livehub-*-windows-x64.zip`)：内置 `livehub-player.exe` 与 `libmpv-2.dll`，双击 `LiveHub.bat` 即可启动。
           - **macOS Apple Silicon** (`livehub-*-macos-arm64.tar.gz`)：内置 `livehub-player`（需先安装 `brew install mpv`），运行 `./LiveHub.command`。
