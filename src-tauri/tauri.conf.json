@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "LiveHub",
-  "version": "0.4.0",
-  "identifier": "app.livehub.desktop",
+  "version": "0.5.0",
+  "identifier": "app.livehub",
   "build": {
     "frontendDist": "shell"
   },
@@ -23,6 +23,24 @@
       "icons/128x128@2x.png",
       "icons/icon.png",
       "icons/icon.ico"
-    ]
+    ],
+    "windows": {
+      "nsis": {
+        "languages": [
+          "SimpChinese",
+          "English"
+        ],
+        "displayLanguageSelector": false,
+        "installMode": "currentUser"
+      },
+      "wix": {
+        "language": "zh-CN"
+      }
+    },
+    "android": {
+      "minSdkVersion": 24
+    },
+    "publisher": "wildalley",
+    "copyright": "MIT License"
   }
 }

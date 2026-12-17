@@ -5,6 +5,7 @@
 //! 不再需要 Node 运行时。桌面 Linux 把 GLArea 垫在透明 WebView 之下实现
 //! 单窗口原生播放；其他平台（含 Android）使用网页播放。
 
+#[cfg(desktop)]
 mod douyin;
 mod server;
 #[cfg(all(target_os = "linux", desktop))]
@@ -31,19 +32,33 @@ pub fn run() {
     let verbose = std::env::var_os("LIVEHUB_VERBOSE").is_some();
     let hash = start_hash();
 
+    let builder = tauri::Builder::default();
+    // 抖音桥（实验）：依赖多窗口，仅桌面端
+    #[cfg(desktop)]
     let douyin_bridge = douyin::DouyinBridge::new();
-
-    let app = tauri::Builder::default()
+    #[cfg(desktop)]
+    let builder = builder
         .manage(douyin_bridge.clone())
-        .invoke_handler(tauri::generate_handler![douyin::douyin_reply])
+        .invoke_handler(tauri::generate_handler![douyin::douyin_reply]);
+
+    let app = builder
         .setup(move |app| {
-            douyin_bridge.set_app(app.handle().clone());
             let web = tauri::async_runtime::block_on(server::bind(WEB_PORT))?;
             let web_port = web.local_addr()?.port();
-            let router = server::router().merge(douyin::router(douyin_bridge.clone()));
+            let router = server::router();
+            #[cfg(desktop)]
+            let router = {
+                douyin_bridge.set_app(app.handle().clone());
+                router.merge(douyin::router(douyin_bridge.clone()))
+            };
             tauri::async_runtime::spawn(server::serve(web, router));
             #[allow(unused_mut)]
-            let mut ui_url = format!("http://127.0.0.1:{web_port}/");
+            // 非 Linux 桌面没有内嵌原生引擎：告知页面只用网页播放（native=0）
+            let mut ui_url = format!("http://127.0.0.1:{web_port}/?native=0");
+            // 电视版（--features tv）固定使用 10-foot 遥控器布局
+            if cfg!(feature = "tv") {
+                ui_url.push_str("&mode=tv");
+            }
 
             #[cfg(all(target_os = "linux", desktop))]
             let session = {
@@ -57,16 +72,24 @@ pub fn run() {
                     }
                 });
                 ui_url = format!(
-                    "http://127.0.0.1:{web_port}/?embed=1&core=http://127.0.0.1:{core_port}"
+                    "http://127.0.0.1:{web_port}/?embed=1&core=http://127.0.0.1:{core_port}{}",
+                    if cfg!(feature = "tv") { "&mode=tv" } else { "" }
                 );
                 *session.ui_url.lock().unwrap() = ui_url.clone();
                 session
             };
 
+            let page_url = format!("{ui_url}{hash}");
+            // Linux 先开空白页：内嵌播放层需在加载页面前接管 WebView；其他平台直接打开界面
+            let start_url = if cfg!(all(target_os = "linux", desktop)) {
+                "about:blank".to_string()
+            } else {
+                page_url.clone()
+            };
             let builder = WebviewWindowBuilder::new(
                 app,
                 "main",
-                WebviewUrl::External("about:blank".parse().expect("about:blank")),
+                WebviewUrl::External(start_url.parse().expect("start url")),
             );
             #[cfg(desktop)]
             let builder = builder
@@ -76,7 +99,6 @@ pub fn run() {
             // 透明窗口需在 realize 前设置 RGBA visual，原生画面才能从 WebView 的透明舞台透出
             #[cfg(all(target_os = "linux", desktop))]
             let builder = builder.transparent(true);
-            let page_url = format!("{ui_url}{hash}");
             let window = builder.build()?;
 
             #[cfg(all(target_os = "linux", desktop))]
@@ -93,10 +115,7 @@ pub fn run() {
                 })?;
             }
             #[cfg(not(all(target_os = "linux", desktop)))]
-            {
-                let _ = verbose;
-                window.navigate(page_url.parse().expect("local ui url"))?;
-            }
+            let _ = (verbose, window);
             Ok(())
         })
         .build(tauri::generate_context!())

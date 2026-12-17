@@ -1,6 +1,6 @@
 [package]
 name = "livehub"
-version = "0.4.0"
+version = "0.5.0"
 description = "LiveHub：多平台直播聚合（Tauri 2 外壳 + 内置 libmpv 原生播放）"
 license = "MIT"
 edition = "2021"
@@ -9,6 +9,10 @@ rust-version = "1.92"
 [lib]
 name = "livehub_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
+
+[features]
+# 电视版：启动即进入遥控器（10-foot）布局
+tv = []
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
