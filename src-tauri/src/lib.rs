@@ -11,6 +11,8 @@ mod server;
 mod sync;
 #[cfg(all(target_os = "linux", desktop))]
 mod native;
+#[cfg(desktop)]
+mod window;
 
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 
@@ -53,12 +55,18 @@ pub fn run() {
             #[cfg(desktop)]
             let router = {
                 douyin_bridge.set_app(app.handle().clone());
-                router.merge(douyin::router(douyin_bridge.clone()))
+                router
+                    .merge(douyin::router(douyin_bridge.clone()))
+                    .merge(window::router(window::MiniWindow::new(app.handle().clone())))
             };
             tauri::async_runtime::spawn(server::serve(web, router));
             #[allow(unused_mut)]
             // 非 Linux 桌面没有内嵌原生引擎：告知页面只用网页播放（native=0）
             let mut ui_url = format!("http://127.0.0.1:{web_port}/?native=0");
+            // 桌面外壳：页面据此提供小窗（缩小主窗口并置顶）
+            if cfg!(desktop) {
+                ui_url.push_str("&app=desktop");
+            }
             // 电视版（--features tv）固定使用 10-foot 遥控器布局
             if cfg!(feature = "tv") {
                 ui_url.push_str("&mode=tv");
@@ -76,7 +84,7 @@ pub fn run() {
                     }
                 });
                 ui_url = format!(
-                    "http://127.0.0.1:{web_port}/?embed=1&core=http://127.0.0.1:{core_port}{}",
+                    "http://127.0.0.1:{web_port}/?embed=1&app=desktop&core=http://127.0.0.1:{core_port}{}",
                     if cfg!(feature = "tv") { "&mode=tv" } else { "" }
                 );
                 *session.ui_url.lock().unwrap() = ui_url.clone();
@@ -99,7 +107,7 @@ pub fn run() {
             let builder = builder
                 .title("LiveHub")
                 .inner_size(1280.0, 800.0)
-                .min_inner_size(720.0, 480.0);
+                .min_inner_size(window::NORMAL_MIN.0, window::NORMAL_MIN.1);
             // 透明窗口需在 realize 前设置 RGBA visual，原生画面才能从 WebView 的透明舞台透出
             #[cfg(all(target_os = "linux", desktop))]
             let builder = builder.transparent(true);
