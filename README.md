@@ -1,8 +1,8 @@
 # LiveHub
 
-跨平台聚合直播播放器。支持 **B 站 / 斗鱼 / 虎牙 / 抖音** 四大平台选台、搜索、多线路自动回退与实时弹幕，默认内置 **Rust + `libmpv` 原生画质引擎**（支持 FSRCNNX 超分、Anime4K 动画增强、时间插值补帧、GPU 原生弹幕合成与低延迟自动追帧），并提供零 npm 依赖的亮/暗双色多平台响应式前端。
+支持 **B 站、斗鱼、虎牙和抖音** 的跨平台直播播放器，提供选台、搜索、多线路回退与实时弹幕。Android 默认使用 Media3 与 OpenGL ES 3，Linux 桌面版内嵌 libmpv，Windows 安装版和浏览器使用网页播放。
 
-v0.4 起新增 **Tauri 2 桌面应用**：Web UI、代理、弹幕转发与 libmpv 原生播放都运行在同一个 Rust 进程里，**不再需要 Node.js**。
+[查看 v0.6.0 更新记录](CHANGELOG.md) · [Android 播放与画质](#android-播放与画质) · [弹幕与付费留言](#弹幕与付费留言)
 
 > GitHub 仓库：https://github.com/wildalley/livehub
 
@@ -73,12 +73,44 @@ LIVEHUB_VERBOSE=1 ./src-tauri/target/release/livehub
 ```bash
 npm run app:windows      # Windows 上执行：生成 NSIS 安装包与 MSI
 npm run app:android      # 手机 APK（需 Android SDK / NDK、JDK 17+、rustup Android 目标）
+npm run app:android:preview  # ARM64 测试版，独立包名 app.livehub.preview，可与正式版共存
 npm run app:android:tv   # 电视 APK（cargo feature `tv`：启动即遥控器布局）
 ```
 
+预览包使用本机调试证书。生成文件为 `dist/livehub-v<版本>-preview-arm64.apk`，可用 `LIVEHUB_PREVIEW_VERSION` 指定版本。构建脚本可从不入库的 `.run/android/env` 加载当前项目的工具链设置。
+
 Android 构建环境变量：`ANDROID_HOME`、`NDK_HOME`、`JAVA_HOME`。发布签名从 `src-tauri/gen/android/keystore.properties`（不入库，字段 `storeFile` / `password` / `keyAlias`）或环境变量 `LIVEHUB_KEYSTORE_PATH` / `LIVEHUB_KEYSTORE_PASSWORD` / `LIVEHUB_KEY_ALIAS` 读取；CI 使用仓库密钥 `LIVEHUB_KEYSTORE_B64` 与 `LIVEHUB_KEYSTORE_PASSWORD`。
 
-Android 与 Windows 版在应用内运行同一套 Rust 本地服务（代理 / 弹幕转发），使用网页播放（flv.js / hls.js）；原生 libmpv 内嵌目前仅 Linux 桌面版提供。
+Android 与 Windows 版在应用内运行同一套 Rust 本地服务（代理 / 弹幕转发），Android 默认使用 Media3，Windows 使用网页播放（flv.js / hls.js）。原生 libmpv 内嵌目前仅 Linux 桌面版提供。
+播放器随应用分发 npm 官方包 flv.js@1.6.2 和 hls.js@1.5.13 的 dist 目录中的压缩脚本，许可证位于 js/ 下对应的 LICENSE.txt 文件。启动无需从 CDN 下载播放库，直播流仍需联网。
+
+### Android 播放与画质
+
+Android 默认使用自动清晰度，可在播放器控制条中手动锁定。默认使用 Media3 原生播放，自动记住上次选择的增强模式和超分、补帧档位。选择「低延迟」可关闭画面增强。弹幕由浏览器合成滚动，轨道拥堵时最多排队 4 秒。画质详情显示本次收到与上屏的弹幕条数。轻点画面后，点击控制栏最右侧的全屏图标切换横屏。竖屏时在视频下方选择超分和补帧档位，横屏时点信息图标打开「视频流信息」即可调整。
+
+Android 版在本机记录最近 12 个 B 站房间成功播放的线路域名和编号，30 分钟后失效。播放地址仍在进入时获取。自动原生起播时，最多并发请求三条同路径的 B 站 FLV 线路，复用最先返回有效视频头的连接。手动选线不参与测速。
+
+Android 竖屏和横屏共用同一个原生播放会话。Media3 通过本机媒体代理播放 FLV 或 HLS，沿用网页弹幕和控制栏。原生播放失败、启动超时或持续卡住时自动回退到网页播放。也可在「视频流信息」中手动切换，网页切回原生时等首帧和音频就绪再交接。部分虎牙 FLV 的头部漏标音频，原生请求会补上音频标记。
+
+原生模式沿用同一组超分和补帧档位。两项关闭时，Media3 直接输出到 TextureView。开启时，MediaCodec 通过 SurfaceTexture 向 GLES 3 渲染线程提供图像，时域重建和运动补偿共享两帧纹理。自动倍率按观看区域匹配，手动倍率最高渲染到 3840 × 2160 再适配屏幕。省电、标准、精细分别使用 12、8、6 像素的运动网格。连续低帧率输入最多插入一个中间帧，高帧率输入跳过补帧。渲染压力持续偏高或超分像素数达到显示区域的四倍时，中间帧直接按显示尺寸合成，原帧保留所选超分档位。增强不可用会回退到原生直出。
+
+原生信息面板的「丢帧」是本次 Media3 会话累计的解码输出丢帧。绘制统计按档位和尺寸重置，「迟到」表示下一帧到达时原帧仍待绘制，「跳过」是因时序不连续等原因未插帧的次数。绘制帧率记录 EGL 提交速度，无法直接反映屏幕合成器实际呈现的帧数。
+
+#### 网页回退与自适应
+
+Android 网页播放的「超分」用 WebGL2 做边缘重建和相邻帧运动补偿，最高放大 2 倍，自动档按视频实际显示区域的物理像素等比渲染，最高 3200 × 1800，显示区域小于源视频时跳过放大，手动档可选 1.25×、1.5× 和 2×，上限为 3840 × 2160。画面按屏幕尺寸等比显示。「补帧」根据 WebView 刷新回调估算可用帧率，为连续的低帧率视频生成运动补偿中间帧。30 fps 源在约 90 Hz 时，标准和精细档先尝试双倍输出，连续稳定 90 帧后可尝试三倍。刷新不足、渲染迟到或 60 fps 源会跳过插帧。省电、标准、精细三档的运动估计网格间距分别为 12、8、6 像素。「极致」同时请求两项增强。对比度和暖色为独立的显示滤镜。视频流信息面板显示源尺寸、渲染尺寸、源帧率、每秒绘制帧数和累计生成的中间帧数。绘制帧率不等同于屏幕实际刷新率。
+
+网页播放详情同时显示本次流的累计丢帧数和近期丢帧率。起播预热后，每约 3 秒统计一次，连续两次丢帧率达到 5%、一次达到 18%，或连续两个窗口的绘制跳过率超过 8% 时，先降低增强开销，保留所选目标档位。如果增强全部暂停仍丢帧，自动模式可逐档降低源清晰度。播放稳定约 90 秒后尝试恢复一级增强，源清晰度每次播放只尝试回升一次。切换源清晰度会重新缓冲。
+
+### 弹幕与付费留言
+
+斗鱼弹幕优先直连，失败时切换端口和本地转发。Android 抖音网页短号使用单独的 WebView 加载公开聊天室，屏蔽图片和常用视频流请求，监听聊天列表变更，每批最多转发 50 条消息。关闭弹幕、离开播放会话或应用进入后台时释放这个页面。该模式会增加内存和网络开销，受公开直播页布局和访客访问限制影响。
+
+B 站醒目留言、斗鱼超级弹幕、虎牙实时超级弹幕和礼物留言单独在视频上显示，不进入普通弹幕列表。抖音安卓端仅在公开聊天室提供可识别的标记时区分礼物和付费留言。普通礼物不弹出卡片。B 站按消息截止时间或持续时长自动移除，虎牙带完整内容的超级弹幕推送按剩余秒数或总时长移除，缺少时间信息时默认显示 8 秒。安卓一次展示一条，有多条时每 4 秒轮换，遵循弹幕开关和关键词屏蔽。只有平台提供明确金额时才显示价格。
+
+切换房间或关闭弹幕时清空卡片。应用不保存付费留言历史，也不根据普通礼物价值推算展示时间。仅有通知、没有正文的虎牙消息不会触发卡片。
+
+### 本地服务
 
 本地服务优先使用 `127.0.0.1:8095`（页面 + 代理）与 `127.0.0.1:8788`（原生播放 API），端口被占用时自动改用空闲端口。
 
@@ -117,7 +149,7 @@ node tools/proxy.js 8095 .
 
 默认仅监听 `127.0.0.1`。如确需局域网/手机/TV 访问，请显式设置 `LIVEHUB_PROXY_HOST=0.0.0.0` 并自行评估网络安全风险。
 
-## 画质增强档位
+## libmpv 画质增强档位
 
 | 档位 | 原生 libmpv 管线 | 适用场景 |
 | --- | --- | --- |
@@ -132,7 +164,7 @@ node tools/proxy.js 8095 .
 
 ## 平台取流与弹幕协议
 
-- **B 站**：解析 `playurl_info` 全量 CDN 线路，默认原画并严格按 `accept_qn` 展示可用清晰度；支持 WBI 签名、`-352` 自动续签重试、扫码登录 `SESSDATA` 透传；弹幕为 16 字节大端二进制帧 + zlib 解压（`protover=2`）。
+- **B 站**：解析 `playurl_info` 全量 CDN 线路，桌面端默认原画并严格按 `accept_qn` 展示可用清晰度；支持 WBI 签名、`-352` 自动续签重试、扫码登录 `SESSDATA` 透传；弹幕为 16 字节大端二进制帧 + zlib 解压（`protover=2`）。
 - **虎牙**：`anonymousLogin` 匿名观众身份隔离 + 原生 WUP（TUP3）`getCdnTokenInfoEx` 签名，支持 `fm` 模板回退与 HLS 独立签名，自动补齐 HYSDK UA 与房间 Referer；弹幕为 JCE/Tars 二进制协议。
 - **斗鱼**：`getEncryption` + `getH5PlayV1` 签名取流，兼容 `multirates` 多画质与多 CDN；弹幕为 WebSocket STT 文本协议与私有二进制帧。
 - **抖音**：解析 `live_core_sdk_data` `main`/`backup` 与旧版流结构；弹幕为 protobuf `PushFrame` + gzip 解压与 ACK/心跳。
@@ -140,14 +172,14 @@ node tools/proxy.js 8095 .
 ## 本地打包与测试
 
 ```bash
-# 运行全部 Node 单元测试（176 项）
+# 运行全部 Node 单元测试
 npm test
 
-# 构建发布版原生二进制并运行 Rust 单元测试（19 项）
+# 构建发布版原生二进制并运行 Rust 单元测试
 npm run native:build:release
 npm run native:test
 
-# Tauri 应用的 Rust 单元测试（代理 / HLS 改写 / 弹幕转发 / 原生会话，20 项）
+# Tauri 应用的 Rust 单元测试（代理 / HLS 改写 / 弹幕转发 / 原生会话）
 npm run app:test
 
 # 本地打包当前平台 Release 压缩包到 dist/
@@ -173,6 +205,7 @@ Node 版：
 ```text
 Web UI (index.html + css/app.css + js/app.js + js/qr.js)
   ├─ js/platforms.js   四平台选台 / 搜索 / 取流 / 弹幕协议
+  ├─ js/mobile-renderer.js  Android 时域超分与运动补偿插帧
   ├─ js/player.js      flv.js / hls.js 播放、线路回退、WebGL2 / CSS 滤镜
   ├─ js/danmu.js       Canvas 2D 离屏精灵弹幕引擎
   └─ HTTP 127.0.0.1:8788
@@ -185,7 +218,7 @@ Web UI (index.html + css/app.css + js/app.js + js/qr.js)
 ## 路线图
 
 - **抖音账号功能（进行中）**：登录、关注的主播开播、推荐 / 关注短视频流、我的收藏夹 / 喜欢 / 作品（只读）。方案为隐藏窗口运行官方网页，由其自身完成请求签名与扫码登录；`src-tauri/src/douyin.rs` 中的桥接仍是实验代码，界面尚未接入。
-- **Android / Windows 原生引擎**：在 Android（libmpv + SurfaceView）与 Windows 上接入原生 libmpv 播放与画质增强。
+- **Windows 原生引擎**：为 Windows 安装版接入原生 libmpv 播放与画质增强。
 
 ## 许可证
 

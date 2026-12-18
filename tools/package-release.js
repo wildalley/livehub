@@ -127,7 +127,7 @@ function main() {
   fs.mkdirSync(stageDir, { recursive: true });
   fs.mkdirSync(opts.outDir, { recursive: true });
 
-  for (const file of ['index.html', 'package.json', 'README.md', 'LICENSE']) {
+  for (const file of ['index.html', 'package.json', 'README.md', 'CHANGELOG.md', 'LICENSE']) {
     const src = path.join(ROOT, file);
     if (fs.existsSync(src)) fs.copyFileSync(src, path.join(stageDir, file));
   }
