@@ -570,8 +570,6 @@ code {
   flex-shrink: 0;
   margin-left: auto;
 }
-.stop-btn { color: var(--red); border-color: var(--red-border); background: var(--red-soft); }
-.stop-btn:hover { background: var(--red); color: #fff; border-color: var(--red); }
 
 /* 主题切换图标：深色显示太阳，浅色显示月亮 */
 .theme-toggle .icon-sun { display: none; }
@@ -1335,8 +1333,23 @@ body.route-watch .view-stack {
 .ghost-btn.is-active .icon,
 .fav-toggle.is-active .icon { fill: currentColor; }
 
+/* 播放槽占满播放页剩余空间；播放器按画面比例在槽内居中（尺寸由 app.js layoutStage 计算），
+   不再把舞台拉伸成窗口比例而产生大块黑边 */
+.player-slot {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 260px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
 .player-frame {
-  flex: 1 1 auto;
+  flex: none;
+  width: 100%;
+  height: 100%;
+  max-width: 100%;
+  max-height: 100%;
   min-width: 0;
   min-height: 0;
   display: flex;
@@ -1353,7 +1366,7 @@ body.embed-shell .player-frame:has(.stage.native-playing) { background: transpar
   position: relative;
   flex: 1 1 0;
   width: 100%;
-  min-height: clamp(380px, 56vh, 660px);
+  min-height: 0;
   overflow: hidden;
   border-radius: 13px;
   background: var(--stage-bg);
@@ -1479,32 +1492,43 @@ body.embed-shell .player-frame:has(.stage.native-playing) { background: transpar
 }
 .danmaku-layer .dm-uname { font-weight: 500; opacity: 0.78; }
 
+/* 醒目留言跑马灯：画面底部、控制栏上方两条轨道（不与顶部弹幕轨道重叠），跑一遍后移入侧栏记录 */
 .sc-layer {
   position: absolute;
-  top: 48px;
-  right: 12px;
+  bottom: 64px;
+  left: 0;
+  right: 0;
   z-index: 4;
-  width: min(280px, 76%);
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+  height: 80px;
+  overflow: hidden;
   pointer-events: none;
 }
-.sc-card {
-  padding: 8px 10px;
-  border-radius: 10px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  background: rgba(16, 16, 19, 0.94);
-  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.36);
-  animation: scIn 0.22s ease;
+.sc-marquee {
+  position: absolute;
+  bottom: calc(var(--lane, 0) * 38px);
+  left: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px 0 4px;
+  border-radius: 99px;
+  background: rgba(18, 16, 10, 0.82);
+  box-shadow: inset 0 0 0 1px rgba(245, 184, 65, 0.55), 0 6px 16px rgba(0, 0, 0, 0.35);
+  color: #f6f1e4;
+  font-size: 13.5px;
+  white-space: nowrap;
+  will-change: transform;
 }
-.sc-head { display: flex; align-items: center; gap: 6px; margin-bottom: 2px; font-size: 10.5px; color: #f1f4fa; }
-.sc-price { color: #ffca4b; font-weight: 700; }
-.sc-body { color: #e2e8f4; font-size: 11.5px; line-height: 1.4; word-break: break-word; }
-@keyframes scIn {
-  from { opacity: 0; transform: translateX(10px); }
-  to { opacity: 1; transform: none; }
+.sc-marquee-tag {
+  padding: 2px 8px;
+  border-radius: 99px;
+  background: #f5b841;
+  color: #2a1d00;
+  font-size: 11.5px;
+  font-weight: 750;
 }
+.sc-marquee-user { color: #ffd98a; font-weight: 650; }
 
 .stage-center, .native-stage {
   position: absolute;
@@ -1885,6 +1909,29 @@ body.embed-shell .player-frame:has(.stage.native-playing) { background: transpar
 .controls button.icon-btn.player-fullscreen.is-fullscreen .icon-fs-enter { display: none; }
 .controls button.icon-btn.player-fullscreen.is-fullscreen .icon-fs-exit { display: block; }
 
+/* ---------- 小窗：桌面置顶小窗 / Android 画中画 ---------- */
+.controls button.icon-btn.player-mini-btn .icon-mini-exit { display: none; }
+.controls button.icon-btn.player-mini-btn.is-mini .icon-mini-enter { display: none; }
+.controls button.icon-btn.player-mini-btn.is-mini .icon-mini-exit { display: block; }
+/* 桌面小窗只有约 480px 宽：只留播放、弹幕、音量和恢复按钮 */
+html.player-mini .controls select,
+html.player-mini .controls .select-picker,
+html.player-mini .controls .ctrl-info-btn,
+html.player-mini .controls .danmu-settings,
+html.player-mini .controls .player-fullscreen,
+html.player-mini .stream-stats-hud { display: none !important; }
+html.player-mini .player-frame.is-fullscreen .controls { padding: 6px 10px; gap: 6px; }
+html.player-mini .sc-layer { display: none; }
+/* Android 画中画无法操作：只显示画面 */
+html.player-pip .player-frame .controls,
+html.player-pip .danmaku-layer,
+html.player-pip .sc-layer,
+html.player-pip .stream-stats-hud,
+html.player-pip .stage-gesture-hud { display: none !important; }
+html.player-pip .player-frame.is-fullscreen { padding: 0; }
+html[data-ui-mode="tv"] #backgroundSection,
+html[data-ui-mode="tv"] #miniBtn { display: none; }
+
 .status-dot {
   width: 8px;
   height: 8px;
@@ -2243,8 +2290,10 @@ html.player-expanded .mobile-tabbar { display: none; }
   inset: 0;
   display: flex;
   flex-direction: column;
-  width: 100%;
-  height: 100%;
+  width: 100% !important;
+  height: 100% !important;
+  max-width: none;
+  max-height: none;
   border: 0;
   border-radius: 0;
 }
@@ -2268,7 +2317,7 @@ html.player-expanded .enhance-panel,
 html.player-expanded .watch-side { visibility: hidden; }
 
 
-/* ---------- 画质条：档位常驻一行，详情按需展开 ---------- */
+/* ---------- 画质条：默认收起成一行，展开后调整档位 / 超分 / 补帧 ---------- */
 .enhance-panel {
   display: flex;
   flex-direction: column;
@@ -2284,19 +2333,45 @@ html.player-expanded .watch-side { visibility: hidden; }
   gap: 14px;
   min-width: 0;
 }
-.enhance-title { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
-.enhance-title > .icon { width: 17px; height: 17px; color: var(--accent-text); }
-.enhance-title h3 { font-size: 14px; font-weight: 700; }
+.enhance-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: 32px;
+  padding: 0 8px 0 2px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+}
+.enhance-toggle:hover { background: var(--surface-2); }
+.enhance-toggle > .icon { width: 17px; height: 17px; flex: none; color: var(--accent-text); }
+.enhance-heading { flex: none; font-size: 14px; font-weight: 700; }
+.enhance-summary {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: 12.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.enhance-toggle > .enhance-chevron { width: 15px; height: 15px; color: var(--text-3); transition: transform .18s ease; }
+.enhance-toggle[aria-expanded="true"] > .enhance-chevron { transform: rotate(180deg); }
+.enhance-head > .status-pill { flex: none; }
 .enhance-head-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; margin-left: auto; }
 .enhance-head-actions .ghost-btn { border-color: transparent; }
 .enhance-body {
   display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px 18px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
   padding: 10px 0 2px;
   border-top: 1px solid var(--line);
 }
+.enhance-body > .profile-grid { max-width: 100%; }
+html.android-player .enhance-body { align-items: stretch; }
 .enhance-panel.is-collapsed .enhance-body { display: none; }
 
 .profile-grid {
@@ -2352,19 +2427,6 @@ html:not(.android-player) .enhance-panel:has(#engineModeLabel:not(.ok):not(.live
 .profile-card.active .profile-desc { color: var(--text-2); }
 .profile-tags { display: none; }
 
-.enhance-metrics {
-  display: flex;
-  align-items: baseline;
-  gap: 18px;
-  flex-wrap: wrap;
-}
-.metric {
-  display: flex;
-  align-items: baseline;
-  gap: 7px;
-}
-.metric span { color: var(--text-3); font-size: 12px; }
-.metric strong { color: var(--text); font-family: var(--font-mono); font-size: 12.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .web-enhance-quick { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .web-enhance-label { color: var(--text-3); font-size: 12px; margin-right: 2px; }
 .web-filter-btn { height: 28px; padding: 0 11px; border-radius: 99px; background: var(--surface-2); color: var(--text-2); font-size: 12.5px; }
@@ -2454,39 +2516,17 @@ html:not(.android-player) .enhance-panel:has(#engineModeLabel:not(.ok):not(.live
 .danmu-jump-btn:hover { background: var(--accent-strong); border-color: var(--accent-strong); }
 .danmu-jump-btn:active { transform: translateX(-50%) translateY(1px); }
 .danmu-jump-btn .icon { width: 14px; height: 14px; }
-.danmu-off-hint { padding: 12px 0; text-align: center; }
 
-.log-card {
-  flex-shrink: 0;
-  padding: 0;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 12px;
-}
-.log-card summary {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 10px 14px;
-  cursor: pointer;
-  color: var(--text-2);
-  font-size: 12.5px;
-  font-weight: 600;
-  list-style: none;
-}
-.log-card summary::-webkit-details-marker { display: none; }
-.log-card summary .icon,
 .drawer-subdetails > summary .icon,
 .drawer-adv-summary .icon { width: 15px; height: 15px; color: var(--text-3); transition: transform 0.15s ease; }
-.log-card[open] summary .icon,
 .drawer-subdetails[open] > summary .icon,
 .drawer-advanced[open] .drawer-adv-summary .icon { transform: rotate(180deg); }
 .log-badge { display: none; }
 .event-log {
   list-style: none;
-  margin: 0 10px 10px;
-  padding: 6px 8px;
-  max-height: 140px;
+  margin: 10px 0 0;
+  padding: 8px 10px;
+  max-height: 320px;
   overflow-y: auto;
   border-radius: 8px;
   background: var(--surface-2);
@@ -2527,79 +2567,90 @@ html:not(.android-player) .enhance-panel:has(#engineModeLabel:not(.ok):not(.live
 .mini-player-info strong { font-size: 13px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mini-player-info span { color: var(--text-3); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* ---------- 设置抽屉：顶部分组标签 ---------- */
-.drawer-mask { position: fixed; inset: 0; z-index: 70; background: var(--mask-bg); }
-.drawer {
-  position: fixed;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  z-index: 80;
-  width: min(440px, 94vw);
-  display: flex;
-  flex-direction: column;
-  background: var(--bg);
-  border-left: 1px solid var(--line-strong);
-  box-shadow: -18px 0 48px rgba(0, 0, 0, 0.28);
-  animation: drawerIn 0.2s ease;
-}
-@keyframes drawerIn {
-  from { opacity: 0.4; transform: translateX(22px); }
-  to { opacity: 1; transform: none; }
+/* ---------- 设置页：左侧分组导航 + 右侧内容（触屏为顶部横向标签） ---------- */
+.drawer.settings-page {
+  max-width: 1040px;
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: 188px minmax(0, 1fr);
+  grid-template-rows: auto 1fr;
+  column-gap: 28px;
 }
 .drawer-head {
+  grid-column: 1 / -1;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: calc(14px + env(safe-area-inset-top, 0px)) 14px 6px 20px;
-  background: var(--bg-elevated);
+  gap: 8px;
+  padding: 0 0 18px;
 }
-.drawer-head h2 { font-size: 18px; font-weight: 800; letter-spacing: -0.02em; }
+.drawer-head h2 { font-size: 22px; font-weight: 800; letter-spacing: -0.02em; }
 .drawer-tabs {
+  position: sticky;
+  top: 0;
+  align-self: start;
   display: flex;
+  flex-direction: column;
   gap: 2px;
-  padding: 0 14px;
-  background: var(--bg-elevated);
-  border-bottom: 1px solid var(--line);
-  overflow-x: auto;
-  scrollbar-width: none;
 }
 .drawer-tab {
   position: relative;
-  height: 42px;
-  padding: 0 12px;
+  height: 40px;
+  padding: 0 14px;
   border: 0;
-  border-radius: 0;
+  border-radius: 9px;
   background: transparent;
-  color: var(--text-3);
-  font-size: 13.5px;
+  color: var(--text-2);
+  font-size: 14px;
   font-weight: 600;
+  justify-content: flex-start;
+  text-align: start;
 }
-.drawer-tab:hover { background: transparent; color: var(--text); }
-.drawer-tab.active { color: var(--text); }
+.drawer-tab:hover { background: var(--surface-2); color: var(--text); }
+.drawer-tab.active { color: var(--text); background: var(--surface-2); }
 .drawer-tab.active::after {
   content: "";
   position: absolute;
-  left: 12px;
-  right: 12px;
-  bottom: -1px;
-  height: 2px;
+  left: 0;
+  top: 11px;
+  bottom: 11px;
+  width: 3px;
   border-radius: 2px;
   background: var(--accent);
 }
 .drawer-body {
-  flex: 1;
-  overflow-y: auto;
-  padding: 16px 16px 32px;
+  min-width: 0;
+  max-width: 720px;
+  padding: 0 0 32px;
   display: flex;
   flex-direction: column;
   gap: 12px;
 }
+@media (max-width: 768px), (pointer: coarse) and (max-width: 900px) {
+  .drawer.settings-page { display: block; }
+  .drawer-head { padding-bottom: 8px; }
+  .drawer-tabs {
+    position: static;
+    flex-direction: row;
+    margin: 0 -12px 12px;
+    padding: 0 12px;
+    border-bottom: 1px solid var(--line);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .drawer-tab { flex: none; height: 42px; border-radius: 0; background: transparent; }
+  .drawer-tab:hover, .drawer-tab.active { background: transparent; }
+  .drawer-tab.active::after { left: 12px; right: 12px; top: auto; bottom: -1px; width: auto; height: 2px; }
+}
+html[data-ui-mode="mobile"] .drawer.settings-page { display: block; }
+html[data-ui-mode="mobile"] .drawer-tabs { position: static; flex-direction: row; margin-bottom: 12px; border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; }
+html[data-ui-mode="mobile"] .drawer-tab { flex: none; border-radius: 0; background: transparent; }
+html[data-ui-mode="mobile"] .drawer-tab.active::after { left: 12px; right: 12px; top: auto; bottom: -1px; width: auto; height: 2px; }
 .drawer [data-settings-pane] { display: none; }
 .drawer[data-active-tab="appearance"] [data-settings-pane="appearance"],
 .drawer[data-active-tab="playback"] [data-settings-pane="playback"],
 .drawer[data-active-tab="danmu"] [data-settings-pane="danmu"],
 .drawer[data-active-tab="account"] [data-settings-pane="account"],
+.drawer[data-active-tab="devices"] [data-settings-pane="devices"],
 .drawer[data-active-tab="diag"] [data-settings-pane="diag"] { display: flex; }
 .drawer[data-active-tab="diag"] details[data-settings-pane="diag"] { display: block; }
 
@@ -3043,7 +3094,6 @@ html[data-ui-mode="tv"] .live-card:focus .live-card-fav {
 @media (max-width: 1180px) {
   .brand-copy { display: none; }
   .watch-layout { grid-template-columns: minmax(0, 1fr) 300px; }
-  .enhance-title h3 { display: none; }
 }
 
 @media (max-width: 960px) {
@@ -3057,10 +3107,8 @@ html[data-ui-mode="tv"] .live-card:focus .live-card-fav {
   .view-watch { min-height: auto; }
   .watch-layout { grid-template-columns: minmax(0, 1fr); }
   .player-frame { flex: none; }
-  .stage { flex: none; aspect-ratio: 16 / 9; min-height: 220px; max-height: 62vh; }
+  .stage { flex: none; aspect-ratio: var(--stage-ar, 16 / 9); min-height: 220px; max-height: 62vh; }
   .watch-side { position: static; height: 400px; min-height: 300px; }
-  .enhance-head { flex-wrap: wrap; }
-  .profile-grid { order: 3; flex: 1 0 100%; }
 }
 
 @media (max-width: 768px), (pointer: coarse) and (max-width: 900px) {
@@ -3092,7 +3140,7 @@ html[data-ui-mode="tv"] .live-card:focus .live-card-fav {
   .live-card-fav { opacity: 1; }
   .watch-roombar { padding: 0; }
   .player-frame { border-radius: 10px; }
-  .stage { aspect-ratio: 16 / 9; min-height: 200px; max-height: 48vh; }
+  .stage { aspect-ratio: var(--stage-ar, 16 / 9); min-height: 200px; max-height: 48vh; }
   .controls {
     flex-wrap: nowrap;
     gap: 2px;
@@ -3131,7 +3179,7 @@ html[data-ui-mode="mobile"] .side-rail,
 html[data-ui-mode="mobile"] .search-kbd { display: none; }
 html[data-ui-mode="mobile"] .watch-layout { grid-template-columns: minmax(0, 1fr); }
 html[data-ui-mode="mobile"] .player-frame { flex: none; }
-html[data-ui-mode="mobile"] .stage { flex: none; aspect-ratio: 16 / 9; min-height: 200px; max-height: 48vh; }
+html[data-ui-mode="mobile"] .stage { flex: none; aspect-ratio: var(--stage-ar, 16 / 9); min-height: 200px; max-height: 48vh; }
 html[data-ui-mode="mobile"] .watch-side { position: static; height: 380px; min-height: 280px; }
 html[data-ui-mode="mobile"] .view-stack,
 html[data-ui-mode="mobile"] body.route-watch .view-stack {
@@ -3168,7 +3216,7 @@ html.android-player .stats-hud-head {
 }
 html.android-player .hud-close-btn { width: 30px; height: 30px; }
 html.android-player .stats-hud-head strong { font-size: 13px; }
-.mobile-levels { margin-top: 10px; font-size: 13px; }
+.mobile-levels { font-size: 13px; }
 .mobile-levels > div { display: flex; align-items: center; gap: 4px; }
 .mobile-levels > div + div { margin-top: 6px; }
 .mobile-levels strong { margin-right: 4px; }
@@ -3184,12 +3232,6 @@ html.android-player .stats-hud-head strong { font-size: 13px; }
   background: var(--surface-2);
 }
 .mobile-levels button[aria-pressed="true"] { color: var(--plat-ink); background: var(--plat); }
-#statsLevels .mobile-levels {
-  margin: 0 0 10px;
-  padding-bottom: 10px;
-  border-bottom: 1px solid rgba(255,255,255,.12);
-  --surface-2: rgba(255,255,255,.13);
-}
 #danmuStatusText { margin-inline-start: auto; }
 
 /* 手机横屏先显示视频，给底部导航留出空间。 */
@@ -3348,12 +3390,287 @@ html.android-player .player-frame:not(.is-fullscreen) #androidEngine {
 }
 html.android-player .stats-hud-grid dd { min-width: 0; overflow-wrap: anywhere; text-align: right; }
 
-/* 付费留言在视频上短暂展示，普通礼物仅留在列表。 */
-.sc-card { border-inline-start: 3px solid #f5b64b; }
-.sc-head b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sc-label, .sc-price { flex: none; color: #ffce70; }
-.sc-body { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 .special-label { margin-right: 6px; font-size: 11px; font-weight: 700; color: var(--gold); }
 .special-message.gift .special-label { color: var(--text-3); }
-html.android-player .sc-layer { width: min(260px, 66%); top: 10px; right: 10px; }
-html.android-player .sc-body { -webkit-line-clamp: 2; }
+html.android-player .sc-layer { bottom: 56px; height: 64px; }
+html.android-player .sc-marquee { bottom: calc(var(--lane, 0) * 32px); height: 26px; font-size: 12.5px; }
+
+
+/* ---------- 弹幕侧栏：分组标签 / 礼物过滤 / 收起 ---------- */
+.danmu-card-head { padding: 8px 8px 8px 10px; }
+.danmu-heading { gap: 4px; }
+.chat-tabs { display: flex; gap: 2px; min-width: 0; }
+.chat-tab {
+  position: relative;
+  height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-3);
+  font-size: 13.5px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.chat-tab:hover { color: var(--text); background: var(--surface-2); }
+.chat-tab.active { color: var(--text); background: var(--surface-2); }
+.chat-tab.active::after {
+  content: "";
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 2px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+.chat-badge {
+  display: inline-block;
+  min-width: 16px;
+  margin-inline-start: 5px;
+  padding: 0 4px;
+  border-radius: 99px;
+  background: var(--gold);
+  color: #2a1d00;
+  font-family: var(--font-num);
+  font-size: 10.5px;
+  font-style: normal;
+  font-weight: 750;
+  line-height: 16px;
+  text-align: center;
+  vertical-align: 1px;
+}
+.chat-head-btn { width: 30px; height: 30px; flex: none; color: var(--text-3); }
+.chat-head-btn .icon { width: 16px; height: 16px; }
+.chat-head-btn:hover { color: var(--text); }
+#chatGiftBtn[aria-pressed="false"] { color: var(--text-3); opacity: 0.55; }
+#chatGiftBtn[aria-pressed="false"]::after {
+  content: "";
+  position: absolute;
+  width: 18px;
+  height: 1.6px;
+  background: currentColor;
+  transform: rotate(-45deg);
+}
+#chatGiftBtn { position: relative; }
+#chatGiftBtn[aria-pressed="true"] { color: var(--gold); }
+.danmu-feed.hide-gifts li.gift { display: none; }
+
+.sc-pane { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.sc-pane[hidden] { display: none; }
+.sc-list {
+  list-style: none;
+  margin: 0;
+  padding: 8px;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  scrollbar-width: thin;
+}
+.sc-list .hint { padding: 14px 6px; color: var(--text-3); font-size: 12.5px; }
+.sc-item {
+  position: relative;
+  overflow: hidden;
+  padding: 8px 10px 10px;
+  border-radius: 10px;
+  background: var(--surface-2);
+  border-inline-start: 3px solid var(--line-strong);
+}
+.sc-item.is-active { background: var(--gold-soft); border-inline-start-color: var(--gold); }
+.sc-item-head { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 11.5px; }
+.sc-item .sc-label { flex: none; color: var(--text-3); font-weight: 700; }
+.sc-item.is-active .sc-label { color: var(--gold); }
+.sc-item .sc-price { flex: none; color: var(--gold); font-weight: 750; font-family: var(--font-num); }
+.sc-item .sc-user { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dm-user); }
+.sc-item .sc-time { margin-inline-start: auto; flex: none; color: var(--text-3); font-family: var(--font-num); }
+.sc-item .sc-text { margin: 4px 0 0; color: var(--text); font-size: 13px; line-height: 1.5; word-break: break-word; }
+.sc-countdown {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: var(--gold);
+  transform-origin: left center;
+  transform: scaleX(0);
+}
+.sc-item.is-active .sc-countdown { animation-name: scCountdown; animation-timing-function: linear; animation-fill-mode: both; }
+@keyframes scCountdown { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+
+.danmu-card[hidden] { display: none; }
+.chat-expand-btn {
+  flex: 1;
+  height: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  padding: 14px 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-weight: 650;
+}
+.chat-expand-btn[hidden] { display: none; }
+.chat-expand-btn span { writing-mode: vertical-rl; letter-spacing: 2px; }
+.chat-expand-btn .icon { width: 18px; height: 18px; }
+.chat-expand-btn .chat-badge { margin: 0; }
+.chat-expand-btn:hover { color: var(--text); border-color: var(--line-strong); }
+.watch-layout.chat-collapsed { grid-template-columns: minmax(0, 1fr) 44px; }
+
+.close-room-btn { width: 32px; height: 32px; color: var(--text-3); }
+.close-room-btn:hover { color: var(--red); background: var(--red-soft); }
+.room-actions { display: flex; align-items: center; gap: 6px; }
+
+/* ---------- 收藏开播状态 ---------- */
+.live-state-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: rgba(8, 8, 10, 0.74);
+  color: #d6d8de;
+  font-size: 11px;
+  font-weight: 650;
+  line-height: 1.45;
+}
+.live-state-chip.is-live { color: #fff; background: var(--live); }
+.live-state-chip.is-live .live-dot { width: 6px; height: 6px; background: #fff; animation: none; }
+.live-card.is-offline .live-card-media img { filter: grayscale(0.85) brightness(0.7); }
+.live-card.is-offline .live-card-title { color: var(--text-2); }
+.fav-avatar-chip.is-live .fav-avatar-ring { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--live); }
+.fav-avatar-chip.is-offline .fav-avatar-ring { filter: grayscale(0.9); opacity: 0.65; }
+
+/* ---------- 快捷键说明 ---------- */
+.shortcut-list { margin: 0; display: grid; gap: 6px; }
+.shortcut-list > div { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 13px; }
+.shortcut-list dt { display: flex; gap: 4px; }
+.shortcut-list dd { margin: 0; color: var(--text-2); }
+.shortcut-list kbd {
+  min-width: 24px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface-2);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  text-align: center;
+}
+html[data-ui-mode="mobile"] .shortcut-card,
+html[data-ui-mode="tv"] .shortcut-card { display: none; }
+
+/* ---------- 触屏：发现 / 收藏 / 最近页顶栏吸顶（播放页让位给画面） ---------- */
+@media (max-width: 768px), (pointer: coarse) and (max-width: 900px) {
+  /* body 不能自成滚动容器，否则吸顶会相对 body 而非视口 */
+  html > body { overflow: visible; }
+  .shortcut-card { display: none; }
+  body:not(.route-watch) .app-header { position: sticky; top: 0; }
+}
+@media (max-width: 960px) {
+  .watch-layout.chat-collapsed { grid-template-columns: minmax(0, 1fr); }
+  .watch-side:has(.chat-expand-btn:not([hidden])) { height: auto; min-height: 0; }
+  .chat-expand-btn { flex-direction: row; justify-content: center; padding: 10px; }
+  .chat-expand-btn span { writing-mode: horizontal-tb; letter-spacing: 0; }
+}
+html[data-ui-mode="mobile"] .watch-layout.chat-collapsed { grid-template-columns: minmax(0, 1fr); }
+html[data-ui-mode="mobile"] .watch-side:has(.chat-expand-btn:not([hidden])) { height: auto; min-height: 0; }
+html[data-ui-mode="mobile"] .chat-expand-btn { flex-direction: row; justify-content: center; padding: 10px; }
+html[data-ui-mode="mobile"] .chat-expand-btn span { writing-mode: horizontal-tb; letter-spacing: 0; }
+
+
+/* ---------- 设置 · 设备：配对与同步 ---------- */
+.sync-peer-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.sync-peer-list .hint { color: var(--text-3); font-size: 12.5px; }
+.sync-peer {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+.sync-peer-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.sync-peer-copy strong { font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sync-peer-meta { color: var(--text-3); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sync-peer-error { color: var(--red); font-size: 12px; }
+.sync-peer .ghost-btn { flex: none; }
+.sync-qr-box {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  flex-wrap: wrap;
+  padding: 14px;
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+.sync-qr-box[hidden], .sync-manual[hidden] { display: none; }
+#syncQrCanvas { width: 200px; height: 200px; border-radius: 10px; background: #fff; flex: none; }
+.sync-qr-copy { flex: 1; min-width: 180px; display: grid; grid-template-columns: auto 1fr; align-items: baseline; gap: 6px 12px; }
+.sync-qr-copy .field-hint, .sync-qr-copy button { grid-column: 1 / -1; justify-self: start; }
+.sync-qr-label { color: var(--text-3); font-size: 12px; }
+.sync-qr-copy strong { font-family: var(--font-mono); font-size: 14px; word-break: break-all; }
+.sync-code { font-size: 18px !important; letter-spacing: 1px; color: var(--accent); }
+.sync-manual { display: grid; gap: 6px; }
+.sync-manual label { color: var(--text-2); font-size: 13px; }
+.hw-info { margin: 0; display: grid; gap: 7px; }
+.hw-info > div { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 12px; font-size: 13px; }
+.hw-info dt { color: var(--text-3); }
+.hw-info dd { margin: 0; color: var(--text); word-break: break-word; }
+
+
+/* ---------- 画面比例：自动按视频比例；16:9 / 4:3 / 21:9 强制比例；铺满裁切 ---------- */
+.stage[data-fit="stretch"] video,
+.stage[data-fit="stretch"] #filterCanvas { object-fit: fill; }
+.stage[data-fit="cover"] video,
+.stage[data-fit="cover"] #filterCanvas { object-fit: cover; }
+@media (max-width: 960px) {
+  .player-slot { flex: none; display: block; min-height: 0; }
+  .player-frame { width: 100% !important; height: auto !important; }
+  .stage { aspect-ratio: var(--stage-ar, 16 / 9); min-height: 200px; }
+}
+html[data-ui-mode="mobile"] .player-slot { flex: none; display: block; min-height: 0; }
+html[data-ui-mode="mobile"] .player-frame { width: 100% !important; height: auto !important; }
+html[data-ui-mode="mobile"] .stage { aspect-ratio: var(--stage-ar, 16 / 9); }
+
+
+/* ---------- 播放页标题栏：超长标题 / 主播名 / 分类不换行、不挤压，高度固定 ---------- */
+.watch-roombar { min-height: 48px; }
+.watch-room-title-line .platform-pill { flex: none; }
+.watch-room-title-line h1 { flex: 1 1 auto; }
+.watch-room-meta { flex-wrap: nowrap; gap: 10px; overflow: hidden; }
+.watch-room-meta > * { min-width: 0; }
+.room-anchor { flex: 0 1 auto; max-width: 45%; }
+.room-area { flex: 0 1 auto; }
+.room-area:not(:empty)::before { content: "·"; margin-inline-end: 10px; color: var(--text-3); }
+.room-online { flex: none; }
+.room-actions .fav-btn span { white-space: nowrap; }
+@media (max-width: 768px), (pointer: coarse) and (max-width: 900px) {
+  .watch-room-title-line h1 {
+    white-space: normal;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    font-size: 15px;
+  }
+  .room-actions .fav-btn span { display: none; }
+  .watch-avatar { width: 36px; height: 36px; }
+  /* 窄屏：平台由顶栏标签和主题色体现，分类让位给主播名和人气 */
+  .watch-room-title-line .platform-pill,
+  .room-area { display: none; }
+  .room-anchor { flex: 1 1 auto; max-width: none; }
+  .watch-room-lead { gap: 8px; }
+}
+
+/* 竖屏手机控制栏放不下五个选择器：超分 / 补帧 / 比例只在全屏横屏时出现（竖屏在下方画质面板里调） */
+@media (max-width: 600px) {
+  .player-frame:not(.is-fullscreen) .controls .select-picker[data-picker-id="scaleSel"],
+  .player-frame:not(.is-fullscreen) .controls .select-picker[data-picker-id="motionSel"],
+  .player-frame:not(.is-fullscreen) .controls .select-picker[data-picker-id="aspectSel"] { display: none; }
+}

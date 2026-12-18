@@ -12,16 +12,17 @@ const app = fs.readFileSync(path.join(root, 'js', 'app.js'), 'utf8');
 
 const REQUIRED_IDS = [
   'appShell', 'homeView', 'favoritesView', 'watchView', 'stage', 'video', 'filterCanvas',
-  'roomInput', 'playBtn', 'platformTabs', 'favBtn', 'stopBtn', 'settingsBtn', 'railEngineDot',
+  'roomInput', 'playBtn', 'platformTabs', 'favBtn', 'closeRoomBtn', 'settingsBtn', 'railEngineDot',
   'spotlightCard', 'spotlightCover', 'spotlightPlatform', 'spotlightTitle', 'spotlightMeta',
   'spotlightPlayBtn', 'spotlightFavBtn', 'homeEngineStatus', 'homeProfileLabel', 'homeProfileDesc',
   'homeEngineMetrics', 'quickNativeToggle', 'engineSettingsLink', 'homeFavPreview', 'viewAllFavsBtn',
   'homeSectionTitle', 'roomListMeta', 'refreshListBtn', 'roomList', 'recentSection', 'recentList',
   'favCount', 'favList', 'watchPlatformPill', 'watchTitle', 'watchAnchor', 'watchArea',
   'watchFavBtn', 'backHomeBtn', 'enhancePanel', 'enhanceToggleBtn', 'enhanceBody', 'engineModeLabel',
-  'enableNativeQuickBtn', 'profileGrid', 'metricResolution', 'metricFps', 'metricDrop', 'metricDecode',
+  'enableNativeQuickBtn', 'profileGrid', 'enhanceSummary', 'reloadBtn', 'scaleSel', 'motionSel', 'miniBtn',
+  'setBgPlay', 'setPip',
   'webEnhanceQuick', 'enhanceNote', 'danmuStatusText', 'danmuOn', 'dmSpeed', 'danmuFeed', 'eventLog',
-  'miniPlayer', 'miniTitle', 'miniMeta', 'miniReturnBtn', 'miniStopBtn', 'settingsDrawerMask',
+  'miniPlayer', 'miniTitle', 'miniMeta', 'miniReturnBtn', 'miniStopBtn', 'settingsView',
   'settingsDrawer', 'closeSettingsBtn', 'toastWrap'
 ];
 
@@ -166,9 +167,6 @@ test('Android fullscreen bridge and player agree on entry, exit and system back'
   const messages = [];
   const window = { [bridge]: { postMessage: message => messages.push(message) } };
   const classes = new Set();
-  const levels = {};
-  const panel = { insertBefore(node) { node.parent = this; } };
-  const statsLevels = { appendChild(node) { node.parent = this; } };
   const frame = {
     classList: {
       contains: name => classes.has(name),
@@ -180,20 +178,20 @@ test('Android fullscreen bridge and player agree on entry, exit and system back'
   const source = app.slice(app.indexOf('function setPlayerFullscreen('), app.indexOf('function syncSelectPicker('));
   const toggle = require('node:vm').runInNewContext(source + '\nsetPlayerFullscreen', {
     window, document, isAndroid: true, state: { native: { embedded: false } },
-    $: id => ({ playerFrame: frame, mobileLevels: levels, enhancePanel: panel, statsLevels })[id],
+    $: id => ({ playerFrame: frame })[id],
     resetAndroidSample() {}, stopAndroidSession() { assert.fail("rotation stopped playback"); }, setStatsHudVisible(visible) { assert.equal(visible, false); },
-    showPlayerControls() {}, scheduleStageRectSettled() {}
+    showPlayerControls() {}, scheduleStageRectSettled() {}, relayoutStage() {}, miniMode: { active: false }
   });
   toggle(true);
   toggle(true);
   assert.ok(classes.has('player-expanded'));
-  assert.equal(levels.parent, statsLevels);
-  assert.match(html, /id="streamStatsOverlay"[^]*?id="statsLevels"[^]*?<\/aside>/);
+  // ⓘ 只显示信息；超分 / 补帧在控制栏选择器里
+  assert.doesNotMatch(html, /id="statsLevels"/);
+  assert.match(html, /class="controls"[^]*?id="scaleSel"[^]*?id="motionSel"/);
   assert.doesNotMatch(css, /\.player-fullscreen::after/);
   toggle(false);
   toggle(false);
   assert.equal(classes.size, 0);
-  assert.equal(levels.parent, panel);
   assert.deepEqual(messages, ['enter', 'exit']);
 });
 
@@ -304,7 +302,7 @@ test('chat reconnects stay inline and counters cannot displace the right-aligned
   const heading = html.match(/<div class="danmu-heading">([\s\S]*?)<\/div>/)[1];
   assert.ok(heading.includes('danmuStatusText'));
   assert.ok(!heading.includes('danmuCounts'));
-  assert.match(html, /id="enhanceBody"[^]*?id="danmuCounts"[^]*?id="enhanceNote"/);
+  assert.match(html, /id="streamStatsOverlay"[^]*?id="danmuCounts"[^]*?<\/aside>/);
   assert.match(css, /#danmuStatusText\s*\{[^}]*margin-inline-start: auto/);
   const source = app.slice(app.indexOf('onDanmuStatus: function'), app.indexOf('\n  };', app.indexOf('onDanmuStatus: function')));
   const labels = { error: '出错', reconnecting: '重连中', connected: '已连接' };
@@ -344,53 +342,76 @@ test('Android confines player menus to the stage and keeps the keyword field sti
   assert.match(app, /setProperty\('--menu-height', Math.max\(60, stage.clientHeight - 70\)/);
 });
 
-test('安卓付费留言不进入普通队列，轮换和迟到不延长截止时间', () => {
+test('付费留言跑一遍跑马灯后只留在醒目留言列表，到期顺序与屏蔽都生效', () => {
   function createEl(tag, cls, text) {
-    return { text, children: [], appendChild(node) { this.children.push(node); },
-      replaceChildren(...nodes) { this.children = nodes; } };
+    const node = {
+      className: cls || '', text, children: [], hidden: false, style: { setProperty() {} }, dataset: {},
+      clientWidth: 600, offsetWidth: 200, parentNode: null,
+      classList: {
+        set: new Set(String(cls || '').split(' ').filter(Boolean)),
+        contains(c) { return this.set.has(c); },
+        toggle(c, on) { if (on) this.set.add(c); else this.set.delete(c); }
+      },
+      appendChild(child) { child.parentNode = node; node.children.push(child); },
+      removeChild(child) { node.children = node.children.filter(c => c !== child); child.parentNode = null; },
+      replaceChildren(...nodes) { node.children = nodes; nodes.forEach(c => { c.parentNode = node; }); },
+      animate() { const anim = { cancel() {}, onfinish: null }; animations.push(anim); return anim; }
+    };
+    return node;
   }
-  const scLayer = createEl(), danmuQueue = [], danmuOn = { checked: true };
-  const source = app.slice(app.indexOf('  var superCards ='), app.indexOf('  function flushDanmu()'));
-  let now = 10000, timer;
+  const animations = [];
+  const scLayer = createEl(), scList = createEl(), danmuQueue = [], danmuOn = { checked: true };
+  const source = app.slice(app.indexOf('  var SC_LABELS ='), app.indexOf('  function flushDanmu()'));
+  let now = 10000, timer = null;
   const ctx = {
     scLayer, createEl, danmuOn, danmuQueue, danmuFrame: 1, recentSpecial: new Set(),
-    window: {}, state: { route: 'watch' }, isAndroid: true, Date: { now: () => now },
-    isDanmuBlocked: text => text === '屏蔽', clearTimeout: () => { timer = null; },
+    $: id => (id === 'scList' ? scList : null),
+    window: {}, state: { route: 'watch', chatTab: 'chat', chatCollapsed: false }, Date: Object.assign(function (ms) { return new Date(ms); }, { now: () => now }),
+    Number, isDanmuBlocked: text => text === '屏蔽', clearTimeout: () => { timer = null; },
     setTimeout: (cb, delay) => (timer = { cb, delay })
   };
   require('node:vm').runInNewContext(source, ctx);
   ctx.window.App = { onSuperEvent: ctx.showSuperCard };
-  const send = (text, expiresAt) => ctx.queueDanmu({ special: 'paid', text, expiresAt });
-  const shown = () => scLayer.children[0].children[1].text;
-  send('屏蔽');
-  send('已到期', now);
+  const send = (text, expiresAt) => ctx.queueDanmu({ special: 'paid', text, expiresAt, price: '¥30', user: 'u' });
+  const marqueeTexts = () => scLayer.children.map(el => el.children[el.children.length - 1].text);
+  const listTexts = () => scList.children.filter(li => !li.hidden).map(li => li.children[1].text);
+
   danmuOn.checked = false;
-  send('隐藏');
-  assert.equal(scLayer.children.length, 0);
+  send('画面关闭', now);
+  assert.deepEqual(marqueeTexts(), [], 'screen danmu off stops the marquee');
+  assert.deepEqual(listTexts(), ['画面关闭'], 'but the side list still records it');
+  ctx.queueDanmu({ text: '列表照常' });
+  assert.equal(danmuQueue.length, 1, 'chat list keeps receiving while screen danmu is off');
+  danmuQueue.length = 0;
   danmuOn.checked = true;
-  send('长留言', 70000);
-  assert.equal(timer.delay, 60000);
-  send('迟到', 11500);
-  assert.equal(shown(), '迟到');
-  assert.equal(timer.delay, 1500);
-  now = 11500;
+  ctx.clearSuperCards();
+
+  send('已到期', now);
+  assert.deepEqual(marqueeTexts(), []);
+  assert.deepEqual(listTexts(), ['已到期']);
+
+  send('屏蔽', now + 60000);
+  assert.deepEqual(listTexts(), ['已到期']);
+  assert.deepEqual(marqueeTexts(), []);
+
+  send('长留言', now + 60000);
+  send('短留言', now + 5000);
+  send('排队中', now + 30000);
+  assert.deepEqual(marqueeTexts(), ['长留言', '短留言'], 'two lanes run, third waits');
+  assert.deepEqual(listTexts(), ['排队中', '短留言', '长留言', '已到期']);
+  assert.equal(timer.delay, 5050);
+
+  animations[0].onfinish();
+  assert.deepEqual(marqueeTexts(), ['短留言', '排队中'], 'finished marquee leaves the stage');
+
+  now += 5050;
   timer.cb();
-  assert.equal(shown(), '长留言');
-  send('默认时长');
-  now += 4000;
-  timer.cb();
-  assert.equal(shown(), '长留言');
-  now += 4000;
-  timer.cb();
-  assert.equal(timer.delay, 70000 - now);
-  now = 72000;
-  timer.cb();
-  assert.equal(scLayer.children.length, 0);
-  assert.equal(danmuQueue.length, 0);
+  assert.deepEqual(listTexts(), ['排队中', '长留言', '短留言', '已到期'], 'expired entries drop below active ones');
+
   ctx.queueDanmu({ text: '普通' });
   assert.equal(danmuQueue.length, 1);
-  send('换房前');
   ctx.clearSuperCards();
   assert.equal(timer, null);
   assert.equal(scLayer.children.length, 0);
+  assert.equal(scList.children[0].className, 'hint');
 });

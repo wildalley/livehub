@@ -29,7 +29,7 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="css/app.css?v=20261218-60" />
+  <link rel="stylesheet" href="css/app.css?v=20261218-63" />
 </head>
 <body>
   <svg xmlns="http://www.w3.org/2000/svg" class="icon-sprite" aria-hidden="true">
@@ -56,11 +56,15 @@
     <symbol id="i-danmu-off" viewBox="0 0 24 24"><rect x="2.5" y="4.5" width="19" height="15" rx="3.2"/><path d="M6.5 9.5h4.5M14.5 14h3M3.5 3.5l17 17"/></symbol>
     <symbol id="i-fullscreen" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></symbol>
     <symbol id="i-fullscreen-exit" viewBox="0 0 24 24"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></symbol>
+    <symbol id="i-pip" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><rect x="12" y="11.5" width="7" height="5.5" rx="1" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-pip-exit" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 15l5-5M10 10h5v5"/></symbol>
     <symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
     <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 10.5v5.5"/><circle cx="12" cy="7.5" r="0.8" fill="currentColor" stroke="none"/></symbol>
     <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></symbol>
     <symbol id="i-arrow-right" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></symbol>
     <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13a.8.8 0 0 0 1.2.7l10.4-6.5a.8.8 0 0 0 0-1.4L9.2 4.8A.8.8 0 0 0 8 5.5z" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-gift" viewBox="0 0 24 24"><rect x="3.5" y="8.5" width="17" height="4" rx="1"/><path d="M5 12.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-7.5M12 8.5V21M12 8.5c-1.2-3.6-5.5-4.6-5.5-2 0 1.3 1.6 2 5.5 2zM12 8.5c1.2-3.6 5.5-4.6 5.5-2 0 1.3-1.6 2-5.5 2z"/></symbol>
+    <symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 5.5A1.5 1.5 0 0 1 5.5 4h13A1.5 1.5 0 0 1 20 5.5v10a1.5 1.5 0 0 1-1.5 1.5H10l-4.5 3.5V17h0A1.5 1.5 0 0 1 4 15.5z"/><path d="M8 9h8M8 12.5h5"/></symbol>
     <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></symbol>
   </svg>
 
@@ -108,7 +112,6 @@
           <svg class="icon" aria-hidden="true"><use href="#i-star"></use></svg>
           <span>收藏</span>
         </button>
-        <button type="button" id="stopBtn" class="ghost-btn stop-btn" hidden>停止播放</button>
       </div>
     </header>
 
@@ -141,7 +144,7 @@
             <span id="railEngineDot" class="rail-engine-dot idle"></span>
             <span id="railEngineLabel" class="engine-status-label">网页</span>
           </button>
-          <button type="button" id="settingsBtn" class="rail-action" aria-label="设置" title="设置">
+          <button type="button" id="settingsBtn" class="rail-action" data-route="settings" aria-label="设置" title="设置">
             <svg class="icon" aria-hidden="true"><use href="#i-gear"></use></svg>
             <span>设置</span>
           </button>
@@ -202,9 +205,14 @@
           <div class="view-head">
             <div class="view-head-copy">
               <h1>收藏</h1>
-              <p class="view-subtitle">点头像或卡片直接进入直播间</p>
+              <p class="view-subtitle">正在直播的排在最前，点卡片直接进入直播间</p>
             </div>
-            <span id="favCount" class="count-pill">0 个房间</span>
+            <div class="view-head-actions">
+              <span id="favCount" class="count-pill">0 个房间</span>
+              <button type="button" id="refreshFavBtn" class="ghost-btn small" title="重新查询开播状态">
+                <svg class="icon" aria-hidden="true"><use href="#i-refresh"></use></svg><span>刷新状态</span>
+              </button>
+            </div>
           </div>
           <div id="homeFavPreview" class="fav-avatar-strip" aria-label="收藏主播头像快捷栏" hidden></div>
           <div id="favList" class="live-grid"></div>
@@ -261,9 +269,13 @@
                     <svg class="icon" aria-hidden="true"><use href="#i-star"></use></svg>
                     <span>收藏</span>
                   </button>
+                  <button type="button" id="closeRoomBtn" class="icon-btn close-room-btn" aria-label="关闭直播间" title="关闭直播间（停止播放）">
+                    <svg class="icon" aria-hidden="true"><use href="#i-x"></use></svg>
+                  </button>
                 </div>
               </div>
 
+              <div id="playerSlot" class="player-slot">
               <div id="playerFrame" class="player-frame">
                 <div id="stage" class="stage">
                   <video id="video" playsinline autoplay muted></video>
@@ -332,7 +344,6 @@
                       </button>
                     </div>
                     <button type="button" id="androidEngine" hidden>切换到原生播放</button>
-                    <div id="statsLevels"></div>
                     <dl class="stats-hud-grid">
                       <div><dt>播放引擎</dt><dd id="statEngine">—</dd></div>
                       <div><dt>分辨率</dt><dd id="statResolution">—</dd></div>
@@ -346,6 +357,7 @@
                       <div><dt>缓冲 / 速率</dt><dd id="statCache">—</dd></div>
                       <div><dt>当前线路</dt><dd id="statLine">—</dd></div>
                       <div><dt>画质档位</dt><dd id="statProfile">—</dd></div>
+                      <div id="danmuCountRow" hidden><dt>弹幕</dt><dd id="danmuCounts">收到 0 · 上屏 0</dd></div>
                     </dl>
                   </aside>
 
@@ -360,7 +372,7 @@
                     </button>
                     <div class="ctx-sep" role="separator"></div>
                     <button type="button" class="ctx-item" data-ctx="toggle-danmu" role="menuitem">
-                      <span>显示 / 隐藏弹幕</span>
+                      <span>显示 / 隐藏画面弹幕</span>
                     </button>
                     <button type="button" class="ctx-item" data-ctx="fullscreen" role="menuitem">
                       <svg class="icon" aria-hidden="true"><use href="#i-fullscreen"></use></svg>
@@ -396,6 +408,26 @@
                     <option value="smooth">补帧</option>
                     <option value="anime">动画</option>
                     <option value="ultra">极致</option>
+                  </select>
+                  <select id="scaleSel" data-picker="超分" title="超分倍率" hidden>
+                    <option value="off">超分 关</option>
+                    <option value="auto">超分 自动</option>
+                    <option value="1.25">超分 1.25×</option>
+                    <option value="1.5">超分 1.5×</option>
+                    <option value="2">超分 2×</option>
+                  </select>
+                  <select id="motionSel" data-picker="补帧" title="补帧精度" hidden>
+                    <option value="off">补帧 关</option>
+                    <option value="eco">补帧 省电</option>
+                    <option value="standard">补帧 标准</option>
+                    <option value="fine">补帧 精细</option>
+                  </select>
+                  <select id="aspectSel" data-picker="比例" title="画面比例">
+                    <option value="auto" selected>原比例</option>
+                    <option value="16:9">16:9</option>
+                    <option value="4:3">4:3</option>
+                    <option value="21:9">21:9</option>
+                    <option value="fill">铺满</option>
                   </select>
                   <span class="spacer"></span>
                   <div id="danmuCtrlGroup" class="danmu-ctrl-group is-on" data-dm-mode="half">
@@ -439,8 +471,15 @@
                       </div>
                     </div>
                   </div>
+                  <button type="button" id="reloadBtn" class="icon-btn ctrl-icon-btn" aria-label="重新加载直播" title="卡住了？重新加载 (R)">
+                    <svg class="icon" aria-hidden="true"><use href="#i-refresh"></use></svg>
+                  </button>
                   <button type="button" id="streamInfoBtn" class="icon-btn ctrl-icon-btn ctrl-info-btn" aria-label="查看视频流信息" aria-pressed="false" title="视频流信息（码率 / 分辨率 / 帧率）">
                     <svg class="icon" aria-hidden="true"><use href="#i-info"></use></svg>
+                  </button>
+                  <button type="button" id="miniBtn" class="icon-btn ctrl-icon-btn player-mini-btn" aria-pressed="false" aria-label="小窗播放" title="小窗播放 (P)" hidden>
+                    <svg class="icon icon-mini-enter" aria-hidden="true"><use href="#i-pip"></use></svg>
+                    <svg class="icon icon-mini-exit" aria-hidden="true"><use href="#i-pip-exit"></use></svg>
                   </button>
                   <button type="button" id="fullscreenBtn" class="icon-btn ctrl-icon-btn player-fullscreen" aria-pressed="false" aria-label="全屏播放" title="全屏播放 (F)">
                     <svg class="icon icon-fs-enter" aria-hidden="true"><use href="#i-fullscreen"></use></svg>
@@ -449,14 +488,23 @@
                   <button type="button" id="settingsBtn2" class="icon-btn" title="设置" hidden>设置</button>
                 </div>
               </div>
+              </div>
 
+              <!-- 画质：默认收起成一行；档位 / 超分 / 补帧 / 网页滤镜展开后调整。播放数据看画面上的 ⓘ -->
               <section id="enhancePanel" class="enhance-panel is-collapsed">
                 <div class="enhance-head">
-                  <div class="enhance-title">
+                  <button type="button" id="enhanceToggleBtn" class="enhance-toggle" aria-expanded="false" aria-controls="enhanceBody" title="展开画质调整">
                     <svg class="icon" aria-hidden="true"><use href="#i-sparkles"></use></svg>
-                    <h3>画质</h3>
-                    <span id="engineModeLabel" class="status-pill">网页播放</span>
+                    <span class="enhance-heading">画质</span>
+                    <span id="enhanceSummary" class="enhance-summary">均衡</span>
+                    <svg class="icon enhance-chevron" aria-hidden="true"><use href="#i-chevron-down"></use></svg>
+                  </button>
+                  <span id="engineModeLabel" class="status-pill">网页播放</span>
+                  <div class="enhance-head-actions">
+                    <button type="button" id="enableNativeQuickBtn" class="ghost-btn small">改用网页播放</button>
                   </div>
+                </div>
+                <div id="enhanceBody" class="enhance-body" hidden>
                   <div id="profileGrid" class="profile-grid" role="group" aria-label="画质档位">
                     <button type="button" class="profile-card" data-profile="low" title="最小缓存、不做后处理，延迟最低，适合性能较弱的电脑">
                       <span class="profile-name">低延迟</span>
@@ -483,35 +531,22 @@
                       <span class="profile-desc">需独显</span>
                     </button>
                   </div>
-                  <div class="enhance-head-actions">
-                    <button type="button" id="enableNativeQuickBtn" class="ghost-btn small">改用网页播放</button>
-                    <button type="button" id="enhanceToggleBtn" class="ghost-btn small" aria-expanded="false" aria-controls="enhanceBody">详情</button>
-                  </div>
-                </div>
-                <div id="mobileLevels" class="mobile-levels" hidden>
-                  <div role="group" aria-label="超分倍率">
-                    <strong>超分</strong>
-                    <button data-scale="off">关</button>
-                    <button data-scale="auto">自动</button>
-                    <button data-scale="1.25">1.25×</button>
-                    <button data-scale="1.5">1.5×</button>
-                    <button data-scale="2">2×</button>
-                  </div>
-                  <div role="group" aria-label="补帧精度">
-                    <strong>补帧</strong>
-                    <button data-motion="off">关</button>
-                    <button data-motion="eco">省电</button>
-                    <button data-motion="standard">标准</button>
-                    <button data-motion="fine">精细</button>
-                  </div>
-                </div>
-                <div id="enhanceBody" class="enhance-body" hidden>
-                  <div class="enhance-metrics">
-                    <div class="metric"><span>分辨率</span><strong id="metricResolution">—</strong></div>
-                    <div class="metric"><span>帧率</span><strong id="metricFps">—</strong></div>
-                    <div class="metric"><span>丢帧</span><strong id="metricDrop">—</strong></div>
-                    <div class="metric"><span>解码</span><strong id="metricDecode">—</strong></div>
-                    <div class="metric" id="danmuCountRow" hidden><span>弹幕</span><strong id="danmuCounts">收到 0 · 上屏 0</strong></div>
+                  <div id="mobileLevels" class="mobile-levels" hidden>
+                    <div role="group" aria-label="超分倍率">
+                      <strong>超分</strong>
+                      <button data-scale="off">关</button>
+                      <button data-scale="auto">自动</button>
+                      <button data-scale="1.25">1.25×</button>
+                      <button data-scale="1.5">1.5×</button>
+                      <button data-scale="2">2×</button>
+                    </div>
+                    <div role="group" aria-label="补帧精度">
+                      <strong>补帧</strong>
+                      <button data-motion="off">关</button>
+                      <button data-motion="eco">省电</button>
+                      <button data-motion="standard">标准</button>
+                      <button data-motion="fine">精细</button>
+                    </div>
                   </div>
                   <div id="webEnhanceQuick" class="web-enhance-quick" role="group" aria-label="网页滤镜">
                     <span class="web-enhance-label">网页滤镜</span>
@@ -524,15 +559,29 @@
               </section>
             </div>
 
-            <aside class="watch-side">
-              <section class="side-card danmu-card">
+            <aside id="watchSide" class="watch-side">
+              <button type="button" id="chatExpandBtn" class="chat-expand-btn" aria-label="展开弹幕栏" title="展开弹幕栏 (C)" hidden>
+                <svg class="icon" aria-hidden="true"><use href="#i-chat"></use></svg>
+                <span>弹幕</span>
+                <em id="chatExpandBadge" class="chat-badge" hidden>0</em>
+              </button>
+              <section id="danmuCard" class="side-card danmu-card">
                 <div class="side-card-head danmu-card-head">
                   <div class="danmu-heading">
-                    <h3>弹幕</h3>
+                    <nav id="chatTabs" class="chat-tabs" role="tablist" aria-label="弹幕分组">
+                      <button type="button" class="chat-tab active" role="tab" aria-selected="true" data-chat-tab="chat">弹幕</button>
+                      <button type="button" class="chat-tab" role="tab" aria-selected="false" data-chat-tab="sc">醒目留言<em id="scTabBadge" class="chat-badge" hidden>0</em></button>
+                    </nav>
                     <span id="danmuStatusText" class="status-pill">等待连接</span>
+                    <button type="button" id="chatGiftBtn" class="icon-btn chat-head-btn" aria-pressed="true" aria-label="显示礼物消息" title="显示礼物消息">
+                      <svg class="icon" aria-hidden="true"><use href="#i-gift"></use></svg>
+                    </button>
+                    <button type="button" id="chatCollapseBtn" class="icon-btn chat-head-btn" aria-label="收起弹幕栏" title="收起弹幕栏 (C)">
+                      <svg class="icon" aria-hidden="true"><use href="#i-chevron-right"></use></svg>
+                    </button>
                   </div>
                 </div>
-                <div class="danmu-feed-wrap">
+                <div class="danmu-feed-wrap" data-chat-pane="chat">
                   <ul id="danmuFeed" class="danmu-feed">
                     <li class="hint">选择房间后显示</li>
                   </ul>
@@ -541,17 +590,332 @@
                     <span>回到底部</span>
                   </button>
                 </div>
-                <p id="danmuOffHint" class="hint danmu-off-hint" hidden>弹幕已关闭</p>
+                <div class="sc-pane" data-chat-pane="sc" hidden>
+                  <ul id="scList" class="sc-list">
+                    <li class="hint">本场还没有醒目留言</li>
+                  </ul>
+                </div>
+              </section>
+            </aside>
+          </div>
+        </section>
+        <!-- 设置页：左侧分组（触屏为顶部标签） + 右侧内容 -->
+        <section id="settingsView" class="view view-settings" data-view="settings" hidden>
+          <div id="settingsDrawer" class="drawer settings-page" aria-label="设置" data-active-tab="appearance">
+            <div class="drawer-head">
+              <button type="button" id="closeSettingsBtn" class="icon-btn" aria-label="返回" title="返回 (Esc)">
+                <svg class="icon" aria-hidden="true"><use href="#i-arrow-left"></use></svg>
+              </button>
+              <h2>设置</h2>
+            </div>
+            <div id="drawerTabs" class="drawer-tabs" role="tablist" aria-label="设置分组">
+              <button type="button" class="drawer-tab active" role="tab" aria-selected="true" data-settings-tab="appearance">外观</button>
+              <button type="button" class="drawer-tab" role="tab" aria-selected="false" data-settings-tab="playback">播放</button>
+              <button type="button" class="drawer-tab" role="tab" aria-selected="false" data-settings-tab="danmu">弹幕</button>
+              <button type="button" class="drawer-tab" role="tab" aria-selected="false" data-settings-tab="account">账号</button>
+            <button type="button" class="drawer-tab" role="tab" aria-selected="false" data-settings-tab="devices">设备</button>
+              <button type="button" class="drawer-tab" role="tab" aria-selected="false" data-settings-tab="diag">诊断</button>
+            </div>
+            <div class="drawer-body">
+              <!-- 外观 -->
+              <section class="drawer-card" data-settings-pane="appearance">
+                <div class="drawer-field">
+                  <span class="drawer-field-label">主题</span>
+                  <div id="themeSeg" class="theme-segmented" role="radiogroup" aria-label="主题">
+                    <button type="button" class="theme-seg-btn" data-theme-mode="system" aria-pressed="false">跟随系统</button>
+                    <button type="button" class="theme-seg-btn" data-theme-mode="light" aria-pressed="false">浅色</button>
+                    <button type="button" class="theme-seg-btn" data-theme-mode="dark" aria-pressed="false">深色</button>
+                  </div>
+                </div>
+                <div class="drawer-field">
+                  <span class="drawer-field-label">界面布局</span>
+                  <div id="uiModeSeg" class="theme-segmented ui-mode-segmented" role="radiogroup" aria-label="界面布局">
+                    <button type="button" class="ui-mode-btn" data-ui-mode="auto" aria-pressed="false">自动</button>
+                    <button type="button" class="ui-mode-btn" data-ui-mode="desktop" aria-pressed="false">桌面</button>
+                    <button type="button" class="ui-mode-btn" data-ui-mode="mobile" aria-pressed="false">触屏</button>
+                    <button type="button" class="ui-mode-btn" data-ui-mode="tv" aria-pressed="false">电视</button>
+                  </div>
+                  <p class="field-hint">自动会按设备选择；电视布局支持遥控器方向键。</p>
+                </div>
               </section>
 
-              <details class="log-card">
-                <summary>
-                  <span>运行日志</span>
-                  <svg class="icon" aria-hidden="true"><use href="#i-chevron-down"></use></svg>
-                </summary>
+              <section class="drawer-card shortcut-card" data-settings-pane="appearance">
+                <div class="drawer-card-head">
+                  <h3>键盘快捷键</h3>
+                </div>
+                <dl class="shortcut-list">
+                  <div><dt><kbd>Ctrl</kbd> <kbd>K</kbd></dt><dd>搜索直播间</dd></div>
+                  <div><dt><kbd>F</kbd></dt><dd>全屏 / 退出全屏</dd></div>
+                  <div><dt><kbd>M</kbd></dt><dd>静音 / 取消静音</dd></div>
+                  <div><dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>音量 ±5</dd></div>
+                  <div><dt><kbd>D</kbd></dt><dd>显示 / 隐藏画面弹幕</dd></div>
+                  <div><dt><kbd>C</kbd></dt><dd>收起 / 展开弹幕栏</dd></div>
+                  <div><dt><kbd>R</kbd></dt><dd>重新加载直播</dd></div>
+                  <div><dt><kbd>P</kbd></dt><dd>小窗播放（需在设置中开启）</dd></div>
+                  <div><dt><kbd>I</kbd></dt><dd>视频流信息</dd></div>
+                  <div><dt><kbd>Esc</kbd></dt><dd>退出全屏 / 关闭面板</dd></div>
+                </dl>
+                <p class="field-hint">播放页内生效，输入框中不会触发。</p>
+              </section>
+
+              <!-- 播放 -->
+              <section id="nativeEngineSection" class="drawer-card" data-settings-pane="playback">
+                <div class="drawer-card-head">
+                  <h3>原生播放器</h3>
+                  <span id="homeEngineStatus" class="status-pill">网页播放</span>
+                </div>
+                <label class="switch-row">
+                  <input type="checkbox" id="setNativeMode" checked />
+                  <span class="switch-copy">
+                    <span>使用内置 libmpv 播放</span>
+                    <small>由本机 GPU 解码，支持超分和补帧；无需单独安装 mpv 命令</small>
+                  </span>
+                </label>
+                <div class="drawer-engine-strip" aria-label="原生播放器状态">
+                  <div class="drawer-engine-line">
+                    <strong id="homeProfileLabel">均衡</strong>
+                    <span id="homeProfileDesc">硬件解码 + 去色带 + 轻度锐化</span>
+                  </div>
+                  <span id="homeEngineMetrics" class="engine-metrics">内置 libmpv，无需单独安装 mpv 命令</span>
+                </div>
+                <div class="drawer-legacy-actions" hidden>
+                  <button type="button" id="quickNativeToggle" class="primary small">改用网页播放</button>
+                  <button type="button" id="engineSettingsLink" class="ghost-btn small">档位选项</button>
+                </div>
+                <div class="drawer-field">
+                  <label class="drawer-field-label" for="setNativeProfile">默认画质档位</label>
+                  <select id="setNativeProfile" data-picker="画质档位">
+                    <option value="low">低延迟</option>
+                    <option value="balanced" selected>均衡（推荐）</option>
+                    <option value="quality">超分</option>
+                    <option value="smooth">补帧</option>
+                    <option value="anime">动画</option>
+                    <option value="ultra">极致（超分 + 补帧）</option>
+                  </select>
+                </div>
+                <label class="switch-row">
+                  <input type="checkbox" id="setNativeAutoDown" checked />
+                  <span class="switch-copy">
+                    <span>掉帧时自动降低档位</span>
+                    <small>显卡跟不上时依次降到均衡、低延迟</small>
+                  </span>
+                </label>
+              </section>
+
+              <section id="backgroundSection" class="drawer-card" data-settings-pane="playback">
+                <div class="drawer-card-head">
+                  <h3>后台与小窗</h3>
+                </div>
+                <label class="switch-row" id="bgPlayRow">
+                  <input type="checkbox" id="setBgPlay" />
+                  <span class="switch-copy">
+                    <span>后台播放</span>
+                    <small id="bgPlayHint">窗口最小化后继续播放声音；关闭时最小化即暂停，回来自动续播</small>
+                  </span>
+                </label>
+                <label class="switch-row" id="pipRow">
+                  <input type="checkbox" id="setPip" />
+                  <span class="switch-copy">
+                    <span>小窗播放</span>
+                    <small id="pipHint">播放器上显示小窗按钮（快捷键 P），主窗口缩成置顶小窗，双击恢复</small>
+                  </span>
+                </label>
+              </section>
+
+              <section id="webEnhanceSection" class="drawer-card" data-settings-pane="playback">
+                <div class="drawer-card-head">
+                  <h3>网页播放滤镜</h3>
+                </div>
+                <p class="field-hint">只在未使用原生播放器时生效。</p>
+                <label class="switch-row" hidden>
+                  <input type="checkbox" id="setSmooth" />
+                  <span>逐帧同步</span>
+                </label>
+                <label class="switch-row">
+                  <input type="checkbox" id="setSharp" />
+                  <span>锐化</span>
+                </label>
+                <label class="switch-row">
+                  <input type="checkbox" id="setWarm" />
+                  <span>暖色</span>
+                </label>
+              </section>
+
+              <!-- 弹幕 -->
+              <section class="drawer-card" data-settings-pane="danmu">
+                <label class="switch-row">
+                  <input type="checkbox" id="setDanmuOn" checked />
+                  <span>在画面上显示弹幕</span>
+                </label>
+                <div class="range-field">
+                  <div class="range-head">
+                    <label for="setDanmuSize">字号</label>
+                    <output id="danmuSizeOut">24px</output>
+                  </div>
+                  <input id="setDanmuSize" type="range" min="14" max="40" value="24" />
+                </div>
+                <div class="range-field">
+                  <div class="range-head">
+                    <label for="setDanmuMax">同屏最多</label>
+                    <output id="danmuMaxOut">18 条</output>
+                  </div>
+                  <input id="setDanmuMax" type="range" min="5" max="40" value="18" />
+                </div>
+                <div class="range-field">
+                  <div class="range-head">
+                    <label for="setDanmuOpacity">不透明度</label>
+                    <output id="danmuOpacityOut">92%</output>
+                  </div>
+                  <input id="setDanmuOpacity" type="range" min="25" max="100" value="92" />
+                </div>
+                <p class="field-hint">滚动速度和屏蔽词在播放器的弹幕设置里调整。</p>
+              </section>
+
+              <!-- 账号 -->
+              <section class="drawer-card" data-settings-pane="account">
+                <div class="drawer-card-head">
+                  <h3>B站账号</h3>
+                </div>
+                <div id="biliAccountBar" class="bili-account-bar">
+                  <div id="biliAccountAvatar" class="bili-account-avatar" aria-hidden="true">B</div>
+                  <div class="bili-account-info">
+                    <strong id="biliAccountName">未登录</strong>
+                    <span id="biliAccountMeta">登录后可观看原画和蓝光</span>
+                  </div>
+                </div>
+                <div class="bili-account-actions">
+                  <button type="button" id="biliQrBtn" class="primary small">扫码登录</button>
+                  <button type="button" id="biliLogoutBtn" class="ghost-btn small" hidden>退出登录</button>
+                </div>
+                <div id="biliQrBox" class="bili-qr-box" hidden>
+                  <canvas id="biliQrCanvas" width="184" height="184" aria-label="B站登录二维码"></canvas>
+                  <p id="biliQrStatus" class="bili-qr-status">正在生成二维码…</p>
+                  <div class="bili-qr-actions">
+                    <button type="button" id="biliQrRefreshBtn" class="ghost-btn small">刷新二维码</button>
+                    <button type="button" id="biliQrCancelBtn" class="ghost-btn small">取消</button>
+                  </div>
+                </div>
+                <details class="drawer-subdetails">
+                  <summary>手动填写 SESSDATA<svg class="icon" aria-hidden="true"><use href="#i-chevron-down"></use></svg></summary>
+                  <div class="drawer-subbody">
+                    <label for="setBiliCookie">SESSDATA</label>
+                    <input id="setBiliCookie" type="text" placeholder="从浏览器 Cookie 中复制" />
+                    <p class="field-hint">只保存在本机，不会上传。</p>
+                  </div>
+                </details>
+              </section>
+
+              <!-- 设备：多设备收藏同步 + 本机硬件 -->
+            <section class="drawer-card" data-settings-pane="devices">
+              <div class="drawer-card-head">
+                <h3>本机</h3>
+                <span id="syncStatusPill" class="status-pill">检测中</span>
+              </div>
+              <div class="drawer-field">
+                <label class="drawer-field-label" for="syncDeviceName">设备名称</label>
+                <input id="syncDeviceName" type="text" maxlength="32" placeholder="例如：客厅电视" />
+              </div>
+              <p id="syncLanInfo" class="field-hint">同一 Wi-Fi 下的设备可以互相同步收藏，数据不经过任何服务器。</p>
+            </section>
+
+            <section class="drawer-card" data-settings-pane="devices">
+              <div class="drawer-card-head">
+                <h3>已配对设备</h3>
+                <button type="button" id="syncNowBtn" class="ghost-btn small" hidden>
+                  <svg class="icon" aria-hidden="true"><use href="#i-refresh"></use></svg><span>立即同步</span>
+                </button>
+              </div>
+              <ul id="syncPeerList" class="sync-peer-list">
+                <li class="hint">还没有配对的设备</li>
+              </ul>
+            </section>
+
+            <section id="syncPairCard" class="drawer-card" data-settings-pane="devices">
+              <div class="drawer-card-head">
+                <h3>添加设备</h3>
+              </div>
+              <p class="field-hint">在一台设备上显示二维码，用另一台设备的 LiveHub 扫码（或手动输入地址和配对码）即可配对。配对码 5 分钟内有效，只能用一次。</p>
+              <div class="diag-actions">
+                <button type="button" id="syncShowQrBtn" class="primary small">在本机显示二维码</button>
+                <button type="button" id="syncScanBtn" class="ghost-btn small" hidden>扫码加入</button>
+                <button type="button" id="syncManualBtn" class="ghost-btn small">手动输入</button>
+              </div>
+              <div id="syncQrBox" class="sync-qr-box" hidden>
+                <canvas id="syncQrCanvas" width="200" height="200" aria-label="设备配对二维码"></canvas>
+                <div class="sync-qr-copy">
+                  <span class="sync-qr-label">地址</span><strong id="syncQrAddress">—</strong>
+                  <span class="sync-qr-label">配对码</span><strong id="syncQrCode" class="sync-code">—</strong>
+                  <p id="syncQrStatus" class="field-hint">等待另一台设备扫码…</p>
+                  <button type="button" id="syncQrCancelBtn" class="ghost-btn small">取消</button>
+                </div>
+              </div>
+              <form id="syncManualForm" class="sync-manual" hidden>
+                <label for="syncManualAddr">对方地址</label>
+                <input id="syncManualAddr" type="text" inputmode="decimal" placeholder="192.168.1.5:8096" autocomplete="off" />
+                <label for="syncManualCode">配对码</label>
+                <input id="syncManualCode" type="text" placeholder="ABCDE-FGHJK" autocomplete="off" autocapitalize="characters" />
+                <div class="diag-actions">
+                  <button type="submit" class="primary small">配对</button>
+                </div>
+              </form>
+            </section>
+
+            <section class="drawer-card" data-settings-pane="devices">
+              <div class="drawer-card-head">
+                <h3>硬件与播放能力</h3>
+                <button type="button" id="hwRefreshBtn" class="ghost-btn small">
+                  <svg class="icon" aria-hidden="true"><use href="#i-refresh"></use></svg><span>重新检测</span>
+                </button>
+              </div>
+              <dl id="hwInfo" class="hw-info"></dl>
+            </section>
+
+            <!-- 诊断 -->
+              <section class="drawer-card" data-settings-pane="diag">
+                <div class="drawer-card-head">
+                  <h3>诊断报告</h3>
+                  <span id="diagCount" class="status-pill">0 条异常</span>
+                </div>
+                <p class="field-hint">遇到播放问题时，复制报告附在 Issue 里。报告已去除 Cookie 等隐私信息。</p>
+                <div class="diag-actions">
+                  <button type="button" id="copyDiagBtn" class="primary small">
+                    <svg class="icon" aria-hidden="true"><use href="#i-copy"></use></svg><span>复制报告</span>
+                  </button>
+                  <button type="button" id="reportIssueBtn" class="ghost-btn small">提交 Issue</button>
+                  <button type="button" id="clearDiagBtn" class="ghost-btn small">清空记录</button>
+                </div>
+                <details class="drawer-subdetails">
+                  <summary>查看报告内容<svg class="icon" aria-hidden="true"><use href="#i-chevron-down"></use></svg></summary>
+                  <pre id="diagPreview" class="diag-preview">正在收集环境与运行日志…</pre>
+                </details>
+              </section>
+
+              <section class="drawer-card" data-settings-pane="diag">
+                <div class="drawer-card-head">
+                  <h3>运行日志</h3>
+                  <button type="button" id="copyLogBtn" class="ghost-btn small">
+                    <svg class="icon" aria-hidden="true"><use href="#i-copy"></use></svg><span>复制</span>
+                  </button>
+                </div>
+                <p class="field-hint">解析、线路切换、弹幕连接等过程记录，最新的在最上面。</p>
                 <ul id="eventLog" class="event-log"></ul>
+              </section>
+
+              <details class="drawer-card drawer-advanced" data-settings-pane="diag">
+                <summary class="drawer-adv-summary">
+                  <span>连接地址</span>
+                  <span class="drawer-adv-hint">一般无需修改<svg class="icon" aria-hidden="true"><use href="#i-chevron-down"></use></svg></span>
+                </summary>
+                <div class="drawer-subbody">
+                  <label for="setNativeUrl">原生播放器</label>
+                  <input id="setNativeUrl" type="text" placeholder="http://127.0.0.1:8788" />
+                  <label for="setProxyUrl">本地代理</label>
+                  <input id="setProxyUrl" type="text" placeholder="http://localhost:8787" />
+                  <label for="setIssueUrl">Issue 地址</label>
+                  <input id="setIssueUrl" type="text" placeholder="https://github.com/owner/repo/issues/new" />
+                </div>
               </details>
-            </aside>
+            </div>
           </div>
         </section>
       </main>
@@ -575,7 +939,7 @@
         <svg class="icon" aria-hidden="true"><use href="#i-tv"></use></svg>
         <span>播放</span>
       </button>
-      <button type="button" class="mobile-tab" id="mobileSettingsTab" aria-label="设置">
+      <button type="button" class="mobile-tab" id="mobileSettingsTab" data-route="settings" aria-label="设置">
         <svg class="icon" aria-hidden="true"><use href="#i-gear"></use></svg>
         <span>设置</span>
       </button>
@@ -593,218 +957,15 @@
     <button type="button" id="miniStopBtn" class="ghost-btn small">停止</button>
   </div>
 
-  <!-- 设置抽屉：顶部分组标签 -->
-  <div id="settingsDrawerMask" class="drawer-mask" hidden></div>
-  <aside id="settingsDrawer" class="drawer" aria-label="设置" data-active-tab="appearance" hidden>
-    <div class="drawer-head">
-      <h2>设置</h2>
-      <button type="button" id="closeSettingsBtn" class="icon-btn" aria-label="关闭设置" title="关闭 (Esc)">
-        <svg class="icon" aria-hidden="true"><use href="#i-x"></use></svg>
-      </button>
-    </div>
-    <div id="drawerTabs" class="drawer-tabs" role="tablist" aria-label="设置分组">
-      <button type="button" class="drawer-tab active" role="tab" aria-selected="true" data-settings-tab="appearance">外观</button>
-      <button type="button" class="drawer-tab" role="tab" aria-selected="false" data-settings-tab="playback">播放</button>
-      <button type="button" class="drawer-tab" role="tab" aria-selected="false" data-settings-tab="danmu">弹幕</button>
-      <button type="button" class="drawer-tab" role="tab" aria-selected="false" data-settings-tab="account">账号</button>
-      <button type="button" class="drawer-tab" role="tab" aria-selected="false" data-settings-tab="diag">诊断</button>
-    </div>
-    <div class="drawer-body">
-      <!-- 外观 -->
-      <section class="drawer-card" data-settings-pane="appearance">
-        <div class="drawer-field">
-          <span class="drawer-field-label">主题</span>
-          <div id="themeSeg" class="theme-segmented" role="radiogroup" aria-label="主题">
-            <button type="button" class="theme-seg-btn" data-theme-mode="system" aria-pressed="false">跟随系统</button>
-            <button type="button" class="theme-seg-btn" data-theme-mode="light" aria-pressed="false">浅色</button>
-            <button type="button" class="theme-seg-btn" data-theme-mode="dark" aria-pressed="false">深色</button>
-          </div>
-        </div>
-        <div class="drawer-field">
-          <span class="drawer-field-label">界面布局</span>
-          <div id="uiModeSeg" class="theme-segmented ui-mode-segmented" role="radiogroup" aria-label="界面布局">
-            <button type="button" class="ui-mode-btn" data-ui-mode="auto" aria-pressed="false">自动</button>
-            <button type="button" class="ui-mode-btn" data-ui-mode="desktop" aria-pressed="false">桌面</button>
-            <button type="button" class="ui-mode-btn" data-ui-mode="mobile" aria-pressed="false">触屏</button>
-            <button type="button" class="ui-mode-btn" data-ui-mode="tv" aria-pressed="false">电视</button>
-          </div>
-          <p class="field-hint">自动会按设备选择；电视布局支持遥控器方向键。</p>
-        </div>
-      </section>
-
-      <!-- 播放 -->
-      <section id="nativeEngineSection" class="drawer-card" data-settings-pane="playback">
-        <div class="drawer-card-head">
-          <h3>原生播放器</h3>
-          <span id="homeEngineStatus" class="status-pill">网页播放</span>
-        </div>
-        <label class="switch-row">
-          <input type="checkbox" id="setNativeMode" checked />
-          <span class="switch-copy">
-            <span>使用内置 libmpv 播放</span>
-            <small>由本机 GPU 解码，支持超分和补帧；无需单独安装 mpv 命令</small>
-          </span>
-        </label>
-        <div class="drawer-engine-strip" aria-label="原生播放器状态">
-          <div class="drawer-engine-line">
-            <strong id="homeProfileLabel">均衡</strong>
-            <span id="homeProfileDesc">硬件解码 + 去色带 + 轻度锐化</span>
-          </div>
-          <span id="homeEngineMetrics" class="engine-metrics">内置 libmpv，无需单独安装 mpv 命令</span>
-        </div>
-        <div class="drawer-legacy-actions" hidden>
-          <button type="button" id="quickNativeToggle" class="primary small">改用网页播放</button>
-          <button type="button" id="engineSettingsLink" class="ghost-btn small">档位选项</button>
-        </div>
-        <div class="drawer-field">
-          <label class="drawer-field-label" for="setNativeProfile">默认画质档位</label>
-          <select id="setNativeProfile" data-picker="画质档位">
-            <option value="low">低延迟</option>
-            <option value="balanced" selected>均衡（推荐）</option>
-            <option value="quality">超分</option>
-            <option value="smooth">补帧</option>
-            <option value="anime">动画</option>
-            <option value="ultra">极致（超分 + 补帧）</option>
-          </select>
-        </div>
-        <label class="switch-row">
-          <input type="checkbox" id="setNativeAutoDown" checked />
-          <span class="switch-copy">
-            <span>掉帧时自动降低档位</span>
-            <small>显卡跟不上时依次降到均衡、低延迟</small>
-          </span>
-        </label>
-      </section>
-
-      <section id="webEnhanceSection" class="drawer-card" data-settings-pane="playback">
-        <div class="drawer-card-head">
-          <h3>网页播放滤镜</h3>
-        </div>
-        <p class="field-hint">只在未使用原生播放器时生效。</p>
-        <label class="switch-row" hidden>
-          <input type="checkbox" id="setSmooth" />
-          <span>逐帧同步</span>
-        </label>
-        <label class="switch-row">
-          <input type="checkbox" id="setSharp" />
-          <span>锐化</span>
-        </label>
-        <label class="switch-row">
-          <input type="checkbox" id="setWarm" />
-          <span>暖色</span>
-        </label>
-      </section>
-
-      <!-- 弹幕 -->
-      <section class="drawer-card" data-settings-pane="danmu">
-        <label class="switch-row">
-          <input type="checkbox" id="setDanmuOn" checked />
-          <span>在画面上显示弹幕</span>
-        </label>
-        <div class="range-field">
-          <div class="range-head">
-            <label for="setDanmuSize">字号</label>
-            <output id="danmuSizeOut">24px</output>
-          </div>
-          <input id="setDanmuSize" type="range" min="14" max="40" value="24" />
-        </div>
-        <div class="range-field">
-          <div class="range-head">
-            <label for="setDanmuMax">同屏最多</label>
-            <output id="danmuMaxOut">18 条</output>
-          </div>
-          <input id="setDanmuMax" type="range" min="5" max="40" value="18" />
-        </div>
-        <div class="range-field">
-          <div class="range-head">
-            <label for="setDanmuOpacity">不透明度</label>
-            <output id="danmuOpacityOut">92%</output>
-          </div>
-          <input id="setDanmuOpacity" type="range" min="25" max="100" value="92" />
-        </div>
-        <p class="field-hint">滚动速度和屏蔽词在播放器的弹幕设置里调整。</p>
-      </section>
-
-      <!-- 账号 -->
-      <section class="drawer-card" data-settings-pane="account">
-        <div class="drawer-card-head">
-          <h3>B站账号</h3>
-        </div>
-        <div id="biliAccountBar" class="bili-account-bar">
-          <div id="biliAccountAvatar" class="bili-account-avatar" aria-hidden="true">B</div>
-          <div class="bili-account-info">
-            <strong id="biliAccountName">未登录</strong>
-            <span id="biliAccountMeta">登录后可观看原画和蓝光</span>
-          </div>
-        </div>
-        <div class="bili-account-actions">
-          <button type="button" id="biliQrBtn" class="primary small">扫码登录</button>
-          <button type="button" id="biliLogoutBtn" class="ghost-btn small" hidden>退出登录</button>
-        </div>
-        <div id="biliQrBox" class="bili-qr-box" hidden>
-          <canvas id="biliQrCanvas" width="184" height="184" aria-label="B站登录二维码"></canvas>
-          <p id="biliQrStatus" class="bili-qr-status">正在生成二维码…</p>
-          <div class="bili-qr-actions">
-            <button type="button" id="biliQrRefreshBtn" class="ghost-btn small">刷新二维码</button>
-            <button type="button" id="biliQrCancelBtn" class="ghost-btn small">取消</button>
-          </div>
-        </div>
-        <details class="drawer-subdetails">
-          <summary>手动填写 SESSDATA<svg class="icon" aria-hidden="true"><use href="#i-chevron-down"></use></svg></summary>
-          <div class="drawer-subbody">
-            <label for="setBiliCookie">SESSDATA</label>
-            <input id="setBiliCookie" type="text" placeholder="从浏览器 Cookie 中复制" />
-            <p class="field-hint">只保存在本机，不会上传。</p>
-          </div>
-        </details>
-      </section>
-
-      <!-- 诊断 -->
-      <section class="drawer-card" data-settings-pane="diag">
-        <div class="drawer-card-head">
-          <h3>诊断报告</h3>
-          <span id="diagCount" class="status-pill">0 条异常</span>
-        </div>
-        <p class="field-hint">遇到播放问题时，复制报告附在 Issue 里。报告已去除 Cookie 等隐私信息。</p>
-        <div class="diag-actions">
-          <button type="button" id="copyDiagBtn" class="primary small">
-            <svg class="icon" aria-hidden="true"><use href="#i-copy"></use></svg><span>复制报告</span>
-          </button>
-          <button type="button" id="reportIssueBtn" class="ghost-btn small">提交 Issue</button>
-          <button type="button" id="clearDiagBtn" class="ghost-btn small">清空记录</button>
-        </div>
-        <details class="drawer-subdetails">
-          <summary>查看报告内容<svg class="icon" aria-hidden="true"><use href="#i-chevron-down"></use></svg></summary>
-          <pre id="diagPreview" class="diag-preview">正在收集环境与运行日志…</pre>
-        </details>
-      </section>
-
-      <details class="drawer-card drawer-advanced" data-settings-pane="diag">
-        <summary class="drawer-adv-summary">
-          <span>连接地址</span>
-          <span class="drawer-adv-hint">一般无需修改<svg class="icon" aria-hidden="true"><use href="#i-chevron-down"></use></svg></span>
-        </summary>
-        <div class="drawer-subbody">
-          <label for="setNativeUrl">原生播放器</label>
-          <input id="setNativeUrl" type="text" placeholder="http://127.0.0.1:8788" />
-          <label for="setProxyUrl">本地代理</label>
-          <input id="setProxyUrl" type="text" placeholder="http://localhost:8787" />
-          <label for="setIssueUrl">Issue 地址</label>
-          <input id="setIssueUrl" type="text" placeholder="https://github.com/owner/repo/issues/new" />
-        </div>
-      </details>
-    </div>
-  </aside>
-
   <div id="toastWrap" class="toast-wrap"></div>
 
   <script src="js/flv-1.6.2.min.js"></script>
   <script src="js/hls-1.5.13.min.js"></script>
   <script src="js/qr.js?v=20261217-40"></script>
-  <script src="js/platforms.js?v=20261218-56"></script>
+  <script src="js/platforms.js?v=20261218-58"></script>
   <script src="js/danmu.js?v=20261217-40"></script>
   <script src="js/mobile-renderer.js?v=20261218-52"></script>
   <script src="js/player.js?v=20261218-52"></script>
-  <script src="js/app.js?v=20261218-63"></script>
+  <script src="js/app.js?v=20261218-66"></script>
 </body>
 </html>
