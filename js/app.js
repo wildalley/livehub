@@ -2823,12 +2823,17 @@
     if (webEnhance) webEnhance.hidden = !showWebTools;
     var webQuick = $('webEnhanceQuick');
     if (webQuick) webQuick.hidden = !showWebTools;
+    // 网页播放时档位不生效：桌面端直接收起档位，只留网页滤镜（Android 用档位调超分 / 补帧）
+    var profileGrid = $('profileGrid');
+    if (profileGrid) profileGrid.hidden = showWebTools && !isAndroid;
     var note = $('enhanceNote');
     if (note) {
       if (!state.native.enabled || state.native.online === false) {
         note.textContent = isAndroid
           ? '自动超分匹配显示区域，手动最高 2 倍。负载过高时逐级降低增强，稳定后尝试恢复。'
-          : '当前为网页播放：画质档位不生效，可用锐化和暖色滤镜。';
+          : (state.native.unavailable
+            ? '网页播放：可叠加锐化和暖色滤镜。'
+            : '网页播放：可叠加锐化和暖色滤镜。切换到原生播放后可选超分、补帧等画质档位。');
       } else if (state.native.embedded) {
         note.textContent = '原生播放中：超分、补帧和弹幕都由本机 GPU 渲染在这个窗口里。';
       } else {

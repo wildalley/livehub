@@ -2386,6 +2386,7 @@ html.android-player .enhance-body { align-items: stretch; }
   scrollbar-width: none;
 }
 .profile-grid::-webkit-scrollbar { display: none; }
+.profile-grid[hidden] { display: none; }
 html.android-player .profile-grid {
   display: grid;
   grid-template-columns: minmax(0, 1.35fr) repeat(5, minmax(0, 1fr));
@@ -3472,6 +3473,8 @@ html.android-player .sc-marquee { bottom: calc(var(--lane, 0) * 32px); height: 2
 }
 .sc-list .hint { padding: 14px 6px; color: var(--text-3); font-size: 12.5px; }
 .sc-item {
+  /* 列表是纵向 flex：不允许被压缩，否则 overflow:hidden 会把正文截掉 */
+  flex: none;
   position: relative;
   overflow: hidden;
   padding: 8px 10px 10px;
