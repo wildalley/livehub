@@ -140,6 +140,67 @@ fn error(status: StatusCode, message: &str) -> Response {
     res
 }
 
+// 部分虎牙 FLV 声明只有视频 (01)，后面却包含 AAC 标签。Media3 依据头部建轨。
+// 只检查开头五字节，允许 TCP 分片，后续媒体块原样透传。
+fn huya_flv_prefix(chunk: bytes::Bytes, offset: &mut usize) -> bytes::Bytes {
+    const PREFIX: &[u8] = b"FLV\x01\x01";
+    for (i, byte) in chunk.iter().take(PREFIX.len() - *offset).enumerate() {
+        if *byte != PREFIX[*offset] {
+            *offset = PREFIX.len();
+            break;
+        }
+        *offset += 1;
+        if *offset == PREFIX.len() {
+            let mut data = chunk.to_vec();
+            data[i] = 0x05;
+            return data.into();
+        }
+    }
+    chunk
+}
+
+fn bili_cdn(target: &str) -> Option<url::Url> {
+    let url = url::Url::parse(target).ok()?;
+    let host = url.host_str()?;
+    (matches!(url.scheme(), "https" | "http")
+        && url.username().is_empty() && url.password().is_none()
+        && [".bilivideo.com", ".bilivideo.cn", ".bilibili.com"].iter().any(|d| host.ends_with(d))
+        && url.path().ends_with(".flv")).then_some(url)
+}
+
+// 同一房间同画质并行等首个有效 FLV 头。直接转发优胜连接，丢弃其余 future 取消慢请求。
+async fn fastest_bili(urls: Vec<(usize, url::Url)>, ua: &str) -> Response {
+    use futures_util::stream::{self, FuturesUnordered};
+    let mut pending = FuturesUnordered::new();
+    for (index, url) in urls {
+        pending.push(async move {
+            let mut res = client().get(url)
+                .header("User-Agent", ua)
+                .header("Referer", "https://live.bilibili.com/")
+                .header("Origin", "https://live.bilibili.com")
+                .header("Accept-Encoding", "identity").send().await.ok()?;
+            if !res.status().is_success() { return None; }
+            let mut prefix = bytes::BytesMut::new();
+            while prefix.len() < 13 {
+                prefix.extend_from_slice(&res.chunk().await.ok()??);
+            }
+            if !prefix.starts_with(b"FLV\x01") || prefix[4] & 1 == 0 { return None; }
+            Some((index, prefix.freeze(), res))
+        });
+    }
+    while let Some(result) = pending.next().await {
+        if let Some((index, prefix, res)) = result {
+            let data = stream::once(async move { Ok(prefix) }).chain(res.bytes_stream());
+            let mut out = Response::new(Body::from_stream(data));
+            set_stream_cors(out.headers_mut());
+            out.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("video/x-flv"));
+            out.headers_mut().insert("x-livehub-line", HeaderValue::from(index as u32));
+            return out;
+        }
+    }
+    error(StatusCode::BAD_GATEWAY, "no playable FLV candidate")
+}
+
 pub async fn handle(Query(query): Query<HashMap<String, String>>, req: Request) -> Response {
     let Some(target) = query.get("url").filter(|value| !value.is_empty()).cloned() else {
         return error(StatusCode::BAD_REQUEST, "missing url param");
@@ -170,6 +231,22 @@ pub async fn handle(Query(query): Query<HashMap<String, String>>, req: Request) 
         let browser = sanitize_header_value(&header_str(req.headers(), "user-agent"));
         if browser.is_empty() { DEFAULT_UA.to_string() } else { browser }
     };
+
+    if req.method() == Method::GET && query.contains_key("bili_alt1")
+        && query.get("native_flv").is_some_and(|v| v == "1")
+        && !req.headers().contains_key(header::RANGE) {
+        if let Some(first) = bili_cdn(&target) {
+            let mut urls = vec![(0, first)];
+            for (i, key) in ["bili_alt1", "bili_alt2"].iter().enumerate() {
+                if let Some(alt) = query.get(*key).and_then(|v| bili_cdn(v)) {
+                    if alt.path() == urls[0].1.path() && !urls.iter().any(|(_, u)| u == &alt) {
+                        urls.push((i+1, alt));
+                    }
+                }
+            }
+            if urls.len() > 1 { return fastest_bili(urls, &user_agent).await; }
+        }
+    }
 
     let is_head = req.method() == Method::HEAD;
     let method = if is_head { reqwest::Method::HEAD } else { reqwest::Method::GET };
@@ -263,6 +340,15 @@ pub async fn handle(Query(query): Query<HashMap<String, String>>, req: Request) 
     set_stream_cors(&mut headers);
     let body = if is_head {
         Body::empty()
+    } else if query.get("native_flv").is_some_and(|v| v == "1")
+        && up.url().host_str().is_some_and(|host| host.ends_with(".huya.com"))
+        && (status == StatusCode::OK || (status == StatusCode::PARTIAL_CONTENT
+            && header_str(up.headers(), "content-range").starts_with("bytes 0-")))
+    {
+        let mut offset = 0;
+        Body::from_stream(up.bytes_stream().map(move |result| {
+            result.map(|chunk| huya_flv_prefix(chunk, &mut offset))
+        }))
     } else {
         Body::from_stream(up.bytes_stream())
     };
@@ -275,6 +361,46 @@ pub async fn handle(Query(query): Query<HashMap<String, String>>, req: Request) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn bili_race_skips_invalid_and_slow_and_reuses_winner() {
+        use axum::{routing::get, Router};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        const VIDEO: &str = "FLV\x01\x05\0\0\0\x09\0\0\0\0winner";
+        let app = Router::new()
+            .route("/bad", get(|| async { "not a live stream" }))
+            .route("/fast", get(|| async { VIDEO }))
+            .route("/slow", get(|| async {
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                VIDEO
+            }));
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let urls = ["bad", "fast", "slow"].iter().enumerate()
+            .map(|(i, path)| (i, format!("{base}/{path}").parse().unwrap()))
+            .collect();
+        let res = fastest_bili(urls, DEFAULT_UA).await;
+        assert_eq!(res.headers()["x-livehub-line"], "1");
+        let body = axum::body::to_bytes(res.into_body(), 100).await.unwrap();
+        assert_eq!(body.as_ref(), VIDEO.as_bytes());
+        server.abort();
+    }
+
+    #[test]
+    fn huya_audio_flag_is_repaired_only_in_the_first_header() {
+        for data in [b"FLV\x01\x01FLV\x01\x01", b"FLV\x01\x05FLV\x01\x01", b"raw\x01\x01FLV\x01\x01"] {
+            for split in 0..=data.len() {
+                let mut offset = 0;
+                let mut out = Vec::new();
+                for chunk in [&data[..split], &data[split..]] {
+                    out.extend_from_slice(&huya_flv_prefix(bytes::Bytes::copy_from_slice(chunk), &mut offset));
+                }
+                let mut expected = *data;
+                if data.starts_with(b"FLV") { expected[4] = 5; }
+                assert_eq!(out, expected);
+            }
+        }
+    }
 
     fn build(target: &str, referer: &str) -> String {
         default_proxy_url(target, referer, "")

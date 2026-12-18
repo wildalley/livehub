@@ -4,6 +4,7 @@
 //! 页面与代理同源，前端无需任何配置即可走代理；Android 版复用同一套服务。
 
 mod bili;
+mod douyin;
 mod proxy;
 mod stream;
 mod ws;
@@ -47,6 +48,7 @@ pub fn router() -> Router {
         .route("/stream", any(stream::handle))
         .route("/ws", get(ws::handle))
         .route("/health", get(health))
+        .route("/douyin-room/{id}", get(douyin::handle))
         .route("/bili-qr/{action}", get(bili::handle))
         .fallback(static_file)
         .layer(axum::middleware::from_fn(preflight_layer))
@@ -311,6 +313,8 @@ mod tests {
     fn embeds_the_web_ui() {
         assert!(WebAssets::get("index.html").is_some());
         assert!(WebAssets::get("js/app.js").is_some());
+        assert!(WebAssets::get("js/flv-1.6.2.min.js").is_some());
+        assert!(WebAssets::get("js/hls-1.5.13.min.js").is_some());
         assert!(WebAssets::get("css/app.css").is_some());
         assert!(WebAssets::get("native/livehub-player/Cargo.toml").is_none());
     }
