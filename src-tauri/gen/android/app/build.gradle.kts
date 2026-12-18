@@ -24,6 +24,9 @@ val keystoreProperties = Properties().apply {
 fun signingValue(key: String, env: String): String? =
     keystoreProperties.getProperty(key) ?: System.getenv(env)
 
+// 本机测试版可与正式版共存，不读取正式版的应用数据。
+val livehubPreview = providers.gradleProperty("livehubPreview").orNull == "true"
+
 android {
     compileSdk = 37
     namespace = "app.livehub"
@@ -61,7 +64,11 @@ android {
             }
         }
         getByName("release") {
-            if (signingConfigs.getByName("release").storeFile != null) {
+            if (livehubPreview) {
+                applicationIdSuffix = ".preview"
+                versionNameSuffix = "-preview"
+                signingConfig = signingConfigs.getByName("debug")
+            } else if (signingConfigs.getByName("release").storeFile != null) {
                 signingConfig = signingConfigs.getByName("release")
             }
             optimization {
@@ -74,6 +81,9 @@ android {
                 }.files.toTypedArray()
             )
         }
+    }
+    if (livehubPreview) {
+        sourceSets.getByName("release").res.srcDir("src/preview/res")
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_1_8
@@ -95,6 +105,8 @@ rust {
 }
 
 dependencies {
+    implementation("androidx.media3:media3-exoplayer:1.5.1")
+    implementation("androidx.media3:media3-exoplayer-hls:1.5.1")
     implementation("androidx.webkit:webkit:1.14.0")
     implementation("androidx.appcompat:appcompat:1.7.1")
     implementation("androidx.activity:activity-ktx:1.10.1")
