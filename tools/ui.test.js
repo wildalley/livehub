@@ -153,3 +153,244 @@ test('Bilibili QR helper extracts SESSDATA from Set-Cookie or redirect URL and Q
   assert.equal(matrix.version, 7);
   assert.equal(matrix.size, 45);
 });
+
+test('Android fullscreen bridge and player agree on entry, exit and system back', () => {
+  const activity = fs.readFileSync(path.join(root,
+    'src-tauri/gen/android/app/src/main/java/app/livehub/MainActivity.kt'), 'utf8');
+  const bridge = activity.match(/addWebMessageListener\(webView, "(\w+)"/)[1];
+  const exitEvent = activity.match(/dispatchEvent\(new Event\('([^']+)'\)/)[1];
+  assert.ok(app.includes("window.addEventListener('" + exitEvent + "'"));
+  assert.match(activity, /"enter" -> setFullscreen\(true\)/);
+  assert.match(activity, /"exit" -> setFullscreen\(false\)/);
+
+  const messages = [];
+  const window = { [bridge]: { postMessage: message => messages.push(message) } };
+  const classes = new Set();
+  const levels = {};
+  const panel = { insertBefore(node) { node.parent = this; } };
+  const statsLevels = { appendChild(node) { node.parent = this; } };
+  const frame = {
+    classList: {
+      contains: name => classes.has(name),
+      toggle: (name, active) => active ? classes.add(name) : classes.delete(name)
+    },
+    requestFullscreen() { assert.fail('Android must bypass Wry HTML fullscreen'); }
+  };
+  const document = { documentElement: { classList: frame.classList } };
+  const source = app.slice(app.indexOf('function setPlayerFullscreen('), app.indexOf('function syncSelectPicker('));
+  const toggle = require('node:vm').runInNewContext(source + '\nsetPlayerFullscreen', {
+    window, document, isAndroid: true, state: { native: { embedded: false } },
+    $: id => ({ playerFrame: frame, mobileLevels: levels, enhancePanel: panel, statsLevels })[id],
+    resetAndroidSample() {}, stopAndroidSession() { assert.fail("rotation stopped playback"); }, setStatsHudVisible(visible) { assert.equal(visible, false); },
+    showPlayerControls() {}, scheduleStageRectSettled() {}
+  });
+  toggle(true);
+  toggle(true);
+  assert.ok(classes.has('player-expanded'));
+  assert.equal(levels.parent, statsLevels);
+  assert.match(html, /id="streamStatsOverlay"[^]*?id="statsLevels"[^]*?<\/aside>/);
+  assert.doesNotMatch(css, /\.player-fullscreen::after/);
+  toggle(false);
+  toggle(false);
+  assert.equal(classes.size, 0);
+  assert.equal(levels.parent, panel);
+  assert.deepEqual(messages, ['enter', 'exit']);
+});
+
+test('bundled playback libraries load synchronously before the player without network access', () => {
+  const vm = require('node:vm');
+  const context = { navigator: { userAgent: 'Android' }, console, setTimeout, clearTimeout, URL, TextDecoder, performance };
+  context.self = context.window = context;
+  const scripts = [...html.matchAll(/<script\b[^>]*src="([^"?]+)/g)].map(match => match[1]);
+  const player = scripts.indexOf('js/player.js');
+  assert.ok(player >= 0);
+  for (const name of ['flv-1.6.2', 'hls-1.5.13']) {
+    const file = 'js/' + name + '.min.js';
+    assert.ok(scripts.indexOf(file) >= 0 && scripts.indexOf(file) < player);
+    assert.ok(html.includes('<script src="' + file + '"></script>'));
+    vm.runInNewContext(fs.readFileSync(path.join(root, file), 'utf8'), context, { filename: file });
+  }
+  assert.equal(context.flvjs.version, '1.6.2');
+  assert.equal(typeof context.flvjs.createPlayer, 'function');
+  assert.equal(context.Hls.version, '1.5.13');
+  assert.equal(typeof context.Hls, 'function');
+});
+
+test('Android waits for native readiness, ignores stale replies and restores the original web line', () => {
+  const events = {}, commands = [], restored = [];
+  const toggle = { addEventListener(_, fn) { this.click = fn; } };
+  const playerFrame = { classList: { contains: () => true } };
+  const stage = { getBoundingClientRect: () => ({ left: 12, top: 300, width: 360, height: 202 }) };
+  let timeout;
+  const window = { innerWidth: 384,
+    LiveHubFullscreen: { postMessage(value) { commands.push(JSON.parse(value)); } },
+    addEventListener(type, fn) { events[type] = fn; }
+  };
+  const player = {
+    _activeKind: 'flv', _activeIndex: 1,
+    _flvCandidates: ['', 'http://127.0.0.1:8095/stream?url=test'],
+    prepareStream(stream) { this.currentStream = stream; },
+    loadStream() { assert.fail('unexpected second decoder'); },
+    destroy() { this.destroyed = true; },
+    playLine(kind, index) { restored.push([kind, index]); return true; }
+  };
+  const document = { documentElement: { classList: new Set() }, addEventListener() {} };
+  document.documentElement.classList.remove = document.documentElement.classList.delete;
+  const video = { volume: 0.65, muted: false, addEventListener(name, fn) { events[name] = fn; } };
+  const sandbox = {
+    window, video, player, document, location: { origin: 'http://127.0.0.1:8095' },
+    lineSel: null, lastStageRect: '', stageCenter: null, PROFILE_META: { ultra: {} },
+    syncStageHole() {}, scheduleStageRectSettled() {}, syncEngineUI() {}, updateEnhanceMetrics() {},
+    syncProfileUI() {}, store() {}, stopNativePolling() {}, setStageUnmuteVisible() {}, syncLineUI() {},
+    applyWebFilters() {}, activeLineLabel() {}, syncMuteUI() {}, syncChrome() {},
+    streamLines: () => [{ kind: 'flv', index: 1 }],
+    state: { route: 'watch', playing: true, currentStream: {}, native: { profile: 'ultra' } }, androidPolicy: { ready: true },
+    MobileRenderer: { modes: () => ({ upscale: true, interpolate: true }) },
+    mobileScale: '1.5', mobileMotion: 'fine',
+    $: id => ({ androidEngine: toggle, playerFrame, stage, statsLevels: {} })[id],
+    mobileRenderer: { stop() {} }, setTimeout(fn) { timeout = fn; }, clearTimeout() {}, performance,
+    log() {}, toast() {}, setStageState() {}, updateStreamStatsHud() {}
+  };
+  const src = app.slice(app.indexOf('  var androidSession ='), app.indexOf('  function playNative('));
+  require('node:vm').runInNewContext(src + '\ninitAndroidEngine()', sandbox);
+  const emit = (id, status) => events['livehub-media']({ detail: { id, status } });
+  toggle.click();
+  emit(1, 'fallback');
+  assert.ok(!player.destroyed);
+  toggle.click();
+  emit(1, 'ready');
+  assert.ok(!player.destroyed);
+  emit(2, 'ready');
+  assert.ok(player.destroyed);
+  assert.equal(commands.at(-1).volume, 0.65);
+  assert.equal(commands.at(-1).action, 'levels');
+  assert.deepEqual(commands.at(-1).levels, { scale: '1.5', motion: 'fine', anime: false });
+  video.muted = true;
+  events.volumechange();
+  assert.equal(commands.at(-1).volume, 0);
+  emit(2, 'fallback');
+  assert.deepEqual(restored, [['flv', 1]]);
+  assert.equal(document.documentElement.classList.size, 0);
+  events['livehub-levels']({ detail: { profile: 'ultra', scale: '2', motion: 'eco' } });
+  sandbox.startWebPlayback(sandbox.state.currentStream, 'huya');
+  assert.equal(commands.at(-1).action, 'play');
+  assert.equal(commands.at(-1).rect.y, 300);
+  const stale = timeout;
+  emit(3, 'fallback');
+  assert.equal(restored.length, 2);
+  sandbox.startWebPlayback(sandbox.state.currentStream, 'huya');
+  stale();
+  emit(3, 'fallback');
+  assert.equal(restored.length, 2);
+  emit(4, 'ready');
+  assert.deepEqual(commands.at(-1).levels, { scale: '2', motion: 'eco', anime: false });
+  sandbox.startWebPlayback(sandbox.state.currentStream, 'huya');
+  timeout();
+  emit(5, 'fallback');
+  assert.equal(restored.length, 3);
+
+  player._flvCandidates[0] = 'http://127.0.0.1:8095/stream?url=alternate';
+  sandbox.streamLines = () => [{ kind: 'flv', index: 1 }, { kind: 'flv', index: 0 }];
+  sandbox.startWebPlayback(sandbox.state.currentStream, 'douyu');
+  events['livehub-media']({ detail: { id: 6, status: 'fallback', buffer: 7491, audioHz: 0 } });
+  assert.equal(commands.at(-1).url, player._flvCandidates[0]);
+  assert.equal(restored.length, 3);
+  emit(7, 'fallback');
+  assert.equal(restored.length, 4);
+  assert.deepEqual(restored.at(-1), ['flv', 0]);
+});
+
+test('chat reconnects stay inline and counters cannot displace the right-aligned status', () => {
+  const heading = html.match(/<div class="danmu-heading">([\s\S]*?)<\/div>/)[1];
+  assert.ok(heading.includes('danmuStatusText'));
+  assert.ok(!heading.includes('danmuCounts'));
+  assert.match(html, /id="enhanceBody"[^]*?id="danmuCounts"[^]*?id="enhanceNote"/);
+  assert.match(css, /#danmuStatusText\s*\{[^}]*margin-inline-start: auto/);
+  const source = app.slice(app.indexOf('onDanmuStatus: function'), app.indexOf('\n  };', app.indexOf('onDanmuStatus: function')));
+  const labels = { error: '出错', reconnecting: '重连中', connected: '已连接' };
+  const statuses = [];
+  const handler = require('node:vm').runInNewContext('({' + source + '}).onDanmuStatus', {
+    DANMU_STATUS_LABELS: labels, DANMU_STATUS_KINDS: { error: 'bad' },
+    setDanmuStatus(text) { statuses.push(text); }, log() {},
+    danmuFeed: { querySelector() { return {}; } }, toast() { assert.fail('unexpected chat toast'); }
+  });
+  for (const status of ['error', 'reconnecting', 'connected', 'error', 'reconnecting']) handler(status);
+  assert.deepEqual(statuses, ['暂不可用', '重连中', '已连接', '暂不可用', '重连中']);
+});
+
+test('Bili reuses the recent working host with fresh URLs and expires the preference', () => {
+  const lines = ['a', 'b'].map((host, index) => ({
+    index, kind: 'flv', url: 'http://127.0.0.1/stream?url=' + encodeURIComponent('https://' + host + '.test/v.flv?fresh=1')
+  }));
+  const entry = { room: '42', time: Date.now(), host: 'b.test', kind: 'flv', index: 0 };
+  const src = app.slice(app.indexOf('  function biliLineHost('), app.indexOf('  function androidRect('));
+  const prefer = require('node:vm').runInNewContext(src + '\npreferBiliLine', { URL, stored: () => JSON.stringify([entry]) });
+  prefer(lines, '99');
+  assert.equal(lines[0].index, 0);
+  prefer(lines, '42');
+  assert.equal(lines[0].index, 1);
+  lines.reverse();
+  entry.time -= 1800001;
+  prefer(lines, '42');
+  assert.equal(lines[0].index, 0);
+});
+
+test('Android confines player menus to the stage and keeps the keyword field still on focus', () => {
+  assert.match(css, /\.player-frame:not\(\.is-fullscreen\) \.danmu-settings\s*\{ position: static/);
+  assert.match(css, /\.player-frame:not\(\.is-fullscreen\) \.danmu-options\s*\{[^}]*calc\(100% - 20px\)/);
+  assert.match(css, /\.player-frame\.is-fullscreen \.danmu-options\s*\{[^}]*position: fixed/);
+  assert.doesNotMatch(css, /\.danmu-options:has\(input:focus\)/);
+  assert.match(app, /if \(isAndroid && select.id === 'dmSpeed'\) return/);
+  assert.match(app, /setProperty\('--menu-height', Math.max\(60, stage.clientHeight - 70\)/);
+});
+
+test('安卓付费留言不进入普通队列，轮换和迟到不延长截止时间', () => {
+  function createEl(tag, cls, text) {
+    return { text, children: [], appendChild(node) { this.children.push(node); },
+      replaceChildren(...nodes) { this.children = nodes; } };
+  }
+  const scLayer = createEl(), danmuQueue = [], danmuOn = { checked: true };
+  const source = app.slice(app.indexOf('  var superCards ='), app.indexOf('  function flushDanmu()'));
+  let now = 10000, timer;
+  const ctx = {
+    scLayer, createEl, danmuOn, danmuQueue, danmuFrame: 1, recentSpecial: new Set(),
+    window: {}, state: { route: 'watch' }, isAndroid: true, Date: { now: () => now },
+    isDanmuBlocked: text => text === '屏蔽', clearTimeout: () => { timer = null; },
+    setTimeout: (cb, delay) => (timer = { cb, delay })
+  };
+  require('node:vm').runInNewContext(source, ctx);
+  ctx.window.App = { onSuperEvent: ctx.showSuperCard };
+  const send = (text, expiresAt) => ctx.queueDanmu({ special: 'paid', text, expiresAt });
+  const shown = () => scLayer.children[0].children[1].text;
+  send('屏蔽');
+  send('已到期', now);
+  danmuOn.checked = false;
+  send('隐藏');
+  assert.equal(scLayer.children.length, 0);
+  danmuOn.checked = true;
+  send('长留言', 70000);
+  assert.equal(timer.delay, 60000);
+  send('迟到', 11500);
+  assert.equal(shown(), '迟到');
+  assert.equal(timer.delay, 1500);
+  now = 11500;
+  timer.cb();
+  assert.equal(shown(), '长留言');
+  send('默认时长');
+  now += 4000;
+  timer.cb();
+  assert.equal(shown(), '长留言');
+  now += 4000;
+  timer.cb();
+  assert.equal(timer.delay, 70000 - now);
+  now = 72000;
+  timer.cb();
+  assert.equal(scLayer.children.length, 0);
+  assert.equal(danmuQueue.length, 0);
+  ctx.queueDanmu({ text: '普通' });
+  assert.equal(danmuQueue.length, 1);
+  send('换房前');
+  ctx.clearSuperCards();
+  assert.equal(timer, null);
+  assert.equal(scLayer.children.length, 0);
+});

@@ -29,7 +29,7 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="css/app.css?v=20261217-40" />
+  <link rel="stylesheet" href="css/app.css?v=20261218-60" />
 </head>
 <body>
   <svg xmlns="http://www.w3.org/2000/svg" class="icon-sprite" aria-hidden="true">
@@ -331,10 +331,13 @@
                         <svg class="icon" aria-hidden="true"><use href="#i-x"></use></svg>
                       </button>
                     </div>
+                    <button type="button" id="androidEngine" hidden>切换到原生播放</button>
+                    <div id="statsLevels"></div>
                     <dl class="stats-hud-grid">
                       <div><dt>播放引擎</dt><dd id="statEngine">—</dd></div>
                       <div><dt>分辨率</dt><dd id="statResolution">—</dd></div>
                       <div><dt>帧率</dt><dd id="statFps">—</dd></div>
+                      <div id="renderRow" hidden><dt>绘制统计</dt><dd id="statRender">—</dd></div>
                       <div><dt>超分 / 着色器</dt><dd id="statUpscale">—</dd></div>
                       <div><dt>补帧管线</dt><dd id="statInterp">—</dd></div>
                       <div><dt>视频码率</dt><dd id="statBitrate">—</dd></div>
@@ -485,12 +488,30 @@
                     <button type="button" id="enhanceToggleBtn" class="ghost-btn small" aria-expanded="false" aria-controls="enhanceBody">详情</button>
                   </div>
                 </div>
+                <div id="mobileLevels" class="mobile-levels" hidden>
+                  <div role="group" aria-label="超分倍率">
+                    <strong>超分</strong>
+                    <button data-scale="off">关</button>
+                    <button data-scale="auto">自动</button>
+                    <button data-scale="1.25">1.25×</button>
+                    <button data-scale="1.5">1.5×</button>
+                    <button data-scale="2">2×</button>
+                  </div>
+                  <div role="group" aria-label="补帧精度">
+                    <strong>补帧</strong>
+                    <button data-motion="off">关</button>
+                    <button data-motion="eco">省电</button>
+                    <button data-motion="standard">标准</button>
+                    <button data-motion="fine">精细</button>
+                  </div>
+                </div>
                 <div id="enhanceBody" class="enhance-body" hidden>
                   <div class="enhance-metrics">
                     <div class="metric"><span>分辨率</span><strong id="metricResolution">—</strong></div>
                     <div class="metric"><span>帧率</span><strong id="metricFps">—</strong></div>
                     <div class="metric"><span>丢帧</span><strong id="metricDrop">—</strong></div>
                     <div class="metric"><span>解码</span><strong id="metricDecode">—</strong></div>
+                    <div class="metric" id="danmuCountRow" hidden><span>弹幕</span><strong id="danmuCounts">收到 0 · 上屏 0</strong></div>
                   </div>
                   <div id="webEnhanceQuick" class="web-enhance-quick" role="group" aria-label="网页滤镜">
                     <span class="web-enhance-label">网页滤镜</span>
@@ -777,14 +798,13 @@
 
   <div id="toastWrap" class="toast-wrap"></div>
 
-  <script src="https://cdn.jsdelivr.net/npm/flv.js@1.6.2/dist/flv.min.js"
-    onerror="this.onerror=null;var s=document.createElement('script');s.src='https://unpkg.com/flv.js@1.6.2/dist/flv.min.js';document.head.appendChild(s);"></script>
-  <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.13/dist/hls.min.js"
-    onerror="this.onerror=null;var s=document.createElement('script');s.src='https://unpkg.com/hls.js@1.5.13/dist/hls.min.js';document.head.appendChild(s);"></script>
+  <script src="js/flv-1.6.2.min.js"></script>
+  <script src="js/hls-1.5.13.min.js"></script>
   <script src="js/qr.js?v=20261217-40"></script>
-  <script src="js/platforms.js?v=20261217-40"></script>
+  <script src="js/platforms.js?v=20261218-56"></script>
   <script src="js/danmu.js?v=20261217-40"></script>
-  <script src="js/player.js?v=20261217-40"></script>
-  <script src="js/app.js?v=20261217-40"></script>
+  <script src="js/mobile-renderer.js?v=20261218-52"></script>
+  <script src="js/player.js?v=20261218-52"></script>
+  <script src="js/app.js?v=20261218-63"></script>
 </body>
 </html>

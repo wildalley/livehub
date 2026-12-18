@@ -179,6 +179,7 @@ html.embed-shell:not(.stage-hole),
 html.embed-shell:not(.stage-hole) body.embed-shell {
   background: var(--bg);
 }
+html.media3-playing.stage-hole body::before,
 html.embed-shell.stage-hole body.embed-shell::before {
   content: "";
   position: fixed;
@@ -1441,7 +1442,8 @@ body.embed-shell .player-frame:has(.stage.native-playing) { background: transpar
   display: none;
 }
 .stage.filtering video { visibility: hidden; }
-.stage.filtering #filterCanvas { display: block; }
+.stage.filtering #filterCanvas,
+.stage.mobile-rendering #filterCanvas { display: block; }
 
 /* 高性能 Canvas 2D / GPU 合成弹幕层 */
 .danmaku-layer {
@@ -2231,6 +2233,10 @@ body.embed-shell .player-frame:has(.stage.native-playing) { background: transpar
 }
 
 /* 全屏播放 */
+html.player-expanded,
+html.player-expanded body,
+html.player-expanded .view-stack { overflow: hidden; }
+html.player-expanded .mobile-tabbar { display: none; }
 .player-frame.is-fullscreen {
   position: fixed;
   z-index: 60;
@@ -2251,14 +2257,15 @@ body.embed-shell .player-frame:has(.stage.native-playing) { background: transpar
 }
 .player-frame.is-fullscreen .controls {
   border-radius: 0;
-  padding-inline: 18px;
-  padding-bottom: 14px;
+  padding-left: max(18px, env(safe-area-inset-left, 0px));
+  padding-right: max(18px, env(safe-area-inset-right, 0px));
+  padding-bottom: max(14px, env(safe-area-inset-bottom, 0px));
 }
-body:has(.player-frame.is-fullscreen) .app-header,
-body:has(.player-frame.is-fullscreen) .side-rail,
-body:has(.player-frame.is-fullscreen) .watch-roombar,
-body:has(.player-frame.is-fullscreen) .enhance-panel,
-body:has(.player-frame.is-fullscreen) .watch-side { visibility: hidden; }
+html.player-expanded .app-header,
+html.player-expanded .side-rail,
+html.player-expanded .watch-roombar,
+html.player-expanded .enhance-panel,
+html.player-expanded .watch-side { visibility: hidden; }
 
 
 /* ---------- 画质条：档位常驻一行，详情按需展开 ---------- */
@@ -2304,8 +2311,22 @@ body:has(.player-frame.is-fullscreen) .watch-side { visibility: hidden; }
   scrollbar-width: none;
 }
 .profile-grid::-webkit-scrollbar { display: none; }
+html.android-player .profile-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) repeat(5, minmax(0, 1fr));
+  width: 100%;
+  overflow: visible;
+}
+html.android-player .profile-card {
+  min-width: 0;
+  padding-inline: 0;
+  justify-content: center;
+  white-space: nowrap;
+}
+html.android-player .profile-desc { display: none; }
+html.android-player .profile-name { font-size: clamp(11px, 3.5vw, 13px); }
 /* 原生播放未启用 / 未连接时档位不生效，弱化显示 */
-.enhance-panel:has(#engineModeLabel:not(.ok):not(.live):not(.warn)) .profile-grid { opacity: 0.55; }
+html:not(.android-player) .enhance-panel:has(#engineModeLabel:not(.ok):not(.live):not(.warn)) .profile-grid { opacity: 0.55; }
 .profile-card {
   flex: 0 0 auto;
   display: inline-flex;
@@ -2378,6 +2399,8 @@ body:has(.player-frame.is-fullscreen) .watch-side { visibility: hidden; }
 }
 .danmu-card-head { padding: 12px 14px; border-bottom: 1px solid var(--line); }
 .danmu-heading {
+  width: 100%;
+  min-width: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -3096,7 +3119,6 @@ html[data-ui-mode="tv"] .live-card:focus .live-card-fav {
     background: var(--bg-elevated);
     border-top: 1px solid var(--line);
   }
-  body:has(.player-frame.is-fullscreen) .mobile-tabbar { display: none; }
 }
 
 /* 手动切换为触屏模式时的样式镜像（支持桌面调试或平板） */
@@ -3128,9 +3150,70 @@ html[data-ui-mode="mobile"] .mobile-tabbar {
   background: var(--bg-elevated);
   border-top: 1px solid var(--line);
 }
-html[data-ui-mode="mobile"] body:has(.player-frame.is-fullscreen) .mobile-tabbar { display: none; }
+html[data-ui-mode="mobile"].player-expanded .mobile-tabbar { display: none; }
+
+/* 横屏档位随视频流信息打开，给底部控制栏留出空间。 */
+html.android-player .stream-stats-hud {
+  max-height: calc(100% - 76px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  padding-top: 0;
+}
+html.android-player .stats-hud-head {
+  position: sticky;
+  top: 0;
+  background: #18191e;
+  padding: 5px 0;
+}
+html.android-player .hud-close-btn { width: 30px; height: 30px; }
+html.android-player .stats-hud-head strong { font-size: 13px; }
+.mobile-levels { margin-top: 10px; font-size: 13px; }
+.mobile-levels > div { display: flex; align-items: center; gap: 4px; }
+.mobile-levels > div + div { margin-top: 6px; }
+.mobile-levels strong { margin-right: 4px; }
+.mobile-levels button {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 0;
+  height: 34px;
+  border-radius: 9px;
+  font-size: 12px;
+  font-weight: 600;
+  color: inherit;
+  background: var(--surface-2);
+}
+.mobile-levels button[aria-pressed="true"] { color: var(--plat-ink); background: var(--plat); }
+#statsLevels .mobile-levels {
+  margin: 0 0 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid rgba(255,255,255,.12);
+  --surface-2: rgba(255,255,255,.13);
+}
+#danmuStatusText { margin-inline-start: auto; }
+
+/* 手机横屏先显示视频，给底部导航留出空间。 */
+@media (orientation: landscape) and (max-height: 520px) {
+  html[data-ui-mode="mobile"] .route-watch .header-center {
+    order: 1;
+    flex: 1 1 0;
+    flex-direction: row;
+    align-items: center;
+  }
+  html[data-ui-mode="mobile"] .route-watch .platform-tabs { width: auto; }
+  html[data-ui-mode="mobile"] .route-watch .topbar-search { flex: 1; min-width: 0; }
+  html[data-ui-mode="mobile"] .player-frame:not(.is-fullscreen) { order: -1; }
+  html[data-ui-mode="mobile"] .player-frame:not(.is-fullscreen) .stage {
+    min-height: 0;
+    height: calc(100dvh - 150px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+    max-height: none;
+  }
+}
 
 @media (max-width: 520px) {
+  .controls > .select-picker { flex-shrink: 1; }
+  .controls > .select-picker .select-trigger { width: 100%; gap: 3px; padding-inline: 4px; }
+  .controls > .select-picker .select-trigger-label { flex-shrink: 1; overflow: hidden; }
   .select-trigger { padding-inline: 7px; }
   .danmu-options { left: auto; right: 0; }
   .platform-tab .plat-dot { display: none; }
@@ -3172,3 +3255,105 @@ html.no-native #nativeEngineSection,
 html.no-native #enableNativeQuickBtn {
   display: none !important;
 }
+
+/* Media3 画面在 WebView 下方，保留弹幕和触控层。 */
+html.media3-playing.stage-hole,
+html.media3-playing.stage-hole :is(body, #appShell, .workspace, .view-stack, #watchView, .watch-layout, .watch-main, .player-frame, .stage) {
+  background: transparent !important;
+  box-shadow: none;
+}
+html.media3-playing:not(.player-expanded) .stage {
+  box-shadow: 0 0 0 14px var(--bg);
+}
+html.media3-playing .stage :is(video, #filterCanvas) { visibility: hidden; }
+#androidEngine { display: none; }
+.player-frame #androidEngine {
+  display: block;
+  width: 100%;
+  padding: 8px;
+  margin-bottom: 8px;
+  border-radius: 8px;
+  background: rgba(255,255,255,.12);
+  color: white;
+  font-size: 12px;
+}
+html.media3-playing #androidEngine { color: var(--plat-ink); background: var(--plat); }
+
+/* 两行表单在小播放器内完整显示，速度选项交由 Android 原生选择器展示。 */
+html.android-player .controls .danmu-options {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  width: min(260px, 65vw);
+  min-width: 0;
+  max-height: calc(100dvh - 76px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+}
+html.android-player .dm-opt-head { grid-column: 1 / -1; margin: 0; }
+html.android-player .dm-opt-label { margin: 0; font-size: 12px; }
+html.android-player .danmu-options :is(select,input) {
+  width: 100%;
+  min-width: 0;
+  height: 34px;
+  padding: 0 8px;
+  border-radius: 7px;
+  font-size: 13px;
+  color-scheme: dark;
+  background-color: rgba(255,255,255,.09);
+  color: #f4f7fc;
+}
+@media (max-height: 240px) {
+  html.android-player .dm-opt-head { display: none; }
+}
+html.android-player .controls :is(.danmu-options,.select-options) {
+  max-height: min(var(--menu-height, 136px), calc(100dvh - 70px));
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+}
+html.android-player .player-frame:not(.is-fullscreen) .danmu-settings { position: static; }
+html.android-player .player-frame:not(.is-fullscreen) .danmu-options {
+  right: 10px;
+  bottom: 100%;
+  width: min(260px, calc(100% - 20px));
+  gap: 6px 10px;
+  padding: 8px 10px;
+}
+html.android-player .controls .select-options { max-width: min(44vw, 208px); }
+html.android-player .controls .select-option { overflow: hidden; text-overflow: ellipsis; }
+html.android-player .volume-slider-wrap { height: clamp(44px, calc(var(--menu-height, 136px) - 42px), 86px); }
+html.android-player .volume-slider-wrap input[type="range"] { width: clamp(40px, calc(var(--menu-height, 136px) - 46px), 82px); flex: none; }
+/* 浮动键盘常覆盖横屏右下角，打开时就将表单放在左上角，避免聚焦时移动导致点击落空。 */
+@media (orientation: landscape) {
+  html.android-player .player-frame.is-fullscreen .danmu-options {
+    position: fixed;
+    inset: max(8px, env(safe-area-inset-top)) auto auto max(7vw, env(safe-area-inset-left));
+    width: min(260px, 45vw);
+    max-height: calc(100dvh - 20px);
+  }
+}
+html.android-player .player-frame:not(.is-fullscreen) .stream-stats-hud {
+  top: 8px;
+  max-height: calc(100% - 62px);
+  padding-inline: 10px;
+}
+html.android-player .player-frame:not(.is-fullscreen) .stats-hud-head { margin-bottom: 4px; padding-block: 2px; }
+html.android-player .player-frame:not(.is-fullscreen) #androidEngine {
+  min-height: 28px;
+  margin-bottom: 6px;
+  padding-block: 4px;
+}
+html.android-player .stats-hud-grid dd { min-width: 0; overflow-wrap: anywhere; text-align: right; }
+
+/* 付费留言在视频上短暂展示，普通礼物仅留在列表。 */
+.sc-card { border-inline-start: 3px solid #f5b64b; }
+.sc-head b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sc-label, .sc-price { flex: none; color: #ffce70; }
+.sc-body { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.special-label { margin-right: 6px; font-size: 11px; font-weight: 700; color: var(--gold); }
+.special-message.gift .special-label { color: var(--text-3); }
+html.android-player .sc-layer { width: min(260px, 66%); top: 10px; right: 10px; }
+html.android-player .sc-body { -webkit-line-clamp: 2; }

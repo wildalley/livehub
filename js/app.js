@@ -6,6 +6,9 @@
 (function () {
   'use strict';
 
+  var isAndroid = !!window.LiveHubFullscreen || /Android/i.test(navigator.userAgent);
+  var androidPolicy = { auto: true };
+
   var PLATFORM_NAMES = {
     bilibili: 'B站',
     douyu: '斗鱼',
@@ -22,6 +25,16 @@
     ultra: { label: '极致', desc: '超分 + 补帧，建议独立显卡' }
   };
 
+  var mobileRenderer = null;
+  var mobileScale = 'auto', mobileMotion = 'standard';
+  if (isAndroid) {
+    PROFILE_META.low.desc = '视频直出';
+    PROFILE_META.balanced.desc = '轻量合成';
+    PROFILE_META.quality.desc = '运动补偿时域超分';
+    PROFILE_META.smooth.desc = '低帧率视频运动补偿插帧';
+    PROFILE_META.anime.desc = '边缘增强超分';
+    PROFILE_META.ultra.desc = '时域超分与运动补偿插帧';
+  }
   var PROFILE_LABELS = {};
   Object.keys(PROFILE_META).forEach(function (key) {
     PROFILE_LABELS[key] = PROFILE_META[key].label;
@@ -83,11 +96,10 @@
     roomList: [],
     featuredRoom: null,
     spotlightRoom: null,
-    danmuWarnKey: '',
     lastError: '',
     brightness: 100,
     webFilters: { smooth: false, sharp: false, warm: false, vivid: false },
-    webStats: { lastAt: 0, lastFrames: 0, fps: 0 },
+    webStats: new PlaybackMonitor(),
     native: {
       enabled: false,
       embedded: false,
@@ -127,6 +139,8 @@
   var lastStageRect = '';
   var danmuQueue = [];
   var danmuScreenQueue = [];
+  var danmuRetry = null;
+  var receivedCount = 0, shownCount = 0;
   var nativeDanmuBatch = [];
   var nativeDanmuTimer = null;
   var danmuFrame = 0;
@@ -169,12 +183,13 @@
   }
   function setMetric(id, text) {
     var node = $(id);
-    if (node) node.textContent = text;
+    if (node && node.textContent !== text) node.textContent = text;
   }
 
   var video = $('video');
   var filterCanvas = $('filterCanvas');
   var danmakuLayer = $('danmakuLayer');
+  var recentSpecial = new Set();
   var scLayer = $('scLayer');
   var danmuFeed = $('danmuFeed');
   var eventLog = $('eventLog');
@@ -1302,7 +1317,7 @@
       hideStageNotice();
     }
     if (s !== 'playing') setStageUnmuteVisible(false);
-    stageInfo.hidden = !(s === 'playing' || nativeActive);
+    stageInfo.hidden = isAndroid || !(s === 'playing' || nativeActive);
     if (nativeStage) nativeStage.hidden = !(s === 'playing' && nativeActive) || !!state.native.embedded;
     var embedNative = !!(nativeActive && state.native.embedded);
     var stage = $('stage');
@@ -1437,6 +1452,13 @@
   }
 
   function resetDanmuUI(statusText, hintText, kind) {
+    clearTimeout(danmuRetry);
+    danmuRetry = null;
+    receivedCount = shownCount = 0;
+    if (isAndroid) {
+      $('danmuCountRow').hidden = false;
+      $('danmuCounts').textContent = '收到 0 · 上屏 0';
+    }
     danmuQueue.length = 0;
     danmuScreenQueue.length = 0;
     clearNativeDanmu();
@@ -1447,7 +1469,8 @@
       danmuFeed.innerHTML = '';
       danmuFeed.appendChild(createEl('li', 'hint', hintText || '选择房间后显示'));
     }
-    if (scLayer) scLayer.innerHTML = '';
+    recentSpecial.clear();
+    clearSuperCards();
     setDanmuStatus(statusText || '等待连接', kind || '');
   }
 
@@ -1457,8 +1480,72 @@
     return danmuKeywords.some(function (word) { return value.indexOf(word) !== -1; });
   }
 
+  // 只保留未到期的留言。多条共用一个定时器，轮换不会延长展示期限。
+  var superCards = [], superTimer = null, rotateAt = 0;
+
+  function clearSuperCards() {
+    clearTimeout(superTimer);
+    superTimer = null;
+    rotateAt = 0;
+    superCards.length = 0;
+    if (scLayer) scLayer.replaceChildren();
+  }
+
+  function refreshSuperCards() {
+    if (!superCards.length) return;
+    clearTimeout(superTimer);
+    var now = Date.now(), limit = isAndroid ? 1 : 3;
+    superCards = superCards.filter(function (item) {
+      return item.end > now && !isDanmuBlocked(item.text);
+    });
+    if (!superCards.length || state.route !== 'watch') return clearSuperCards();
+    if (superCards.length > limit) {
+      if (rotateAt && now >= rotateAt) {
+        superCards.push(superCards.shift());
+        rotateAt = 0;
+      }
+      if (!rotateAt) rotateAt = now + 4000;
+    } else rotateAt = 0;
+    var next = rotateAt || Infinity;
+    superCards.forEach(function (item) { next = Math.min(next, item.end); });
+    var visible = superCards.slice(0, limit).map(function (item) { return item.card; });
+    if (visible.length !== scLayer.children.length ||
+        visible.some(function (card, i) { return scLayer.children[i] !== card; })) {
+      scLayer.replaceChildren(...visible);
+    }
+    superTimer = setTimeout(refreshSuperCards, Math.min(next - now, 2147483647));
+  }
+
+  function showSuperCard(s) {
+    if (!s || !scLayer || state.route !== 'watch' || (danmuOn && !danmuOn.checked) || isDanmuBlocked(s.text)) return;
+    var now = Date.now();
+    var end = Number.isFinite(s.expiresAt) ? s.expiresAt : now + 8000;
+    if (end <= now) return;
+    var card = createEl('div', 'sc-card');
+    var head = createEl('div', 'sc-head');
+    var label = { paid: '醒目留言', super: '超级弹幕', giftNote: '礼物留言' }[s.special];
+    head.appendChild(createEl('span', 'sc-label', label || '付费留言'));
+    if (s.price) head.appendChild(createEl('span', 'sc-price', s.price));
+    head.appendChild(createEl('b', '', s.user || ''));
+    card.appendChild(head);
+    card.appendChild(createEl('div', 'sc-body', s.text || ''));
+    if (superCards.length >= 32) superCards.pop();
+    superCards.unshift({ card: card, text: s.text, end: end });
+    refreshSuperCards();
+  }
+
   function queueDanmu(d) {
     if (!danmuOn || !danmuOn.checked || state.route !== 'watch') return;
+    if (d.special && d.eventId) {
+      var key = d.special + ':' + d.eventId;
+      if (recentSpecial.has(key)) return;
+      if (recentSpecial.size >= 256) recentSpecial.delete(recentSpecial.values().next().value);
+      recentSpecial.add(key);
+    }
+    if (d.special && d.special !== 'gift') {
+      window.App.onSuperEvent(d);
+      return;
+    }
     if (danmuQueue.length >= 80) danmuQueue.shift();
     danmuQueue.push(d);
     if (!danmuFrame) danmuFrame = requestAnimationFrame(flushDanmu);
@@ -1486,15 +1573,19 @@
         var li = document.createElement('li');
         li.dataset.message = msgText;
         li.hidden = blocked;
+        if (d.special) {
+          li.className = 'special-message ' + d.special;
+          li.appendChild(createEl('span', 'special-label', '礼物'));
+        }
         if (d.user) li.appendChild(createEl('span', 'dm-user', d.user + '：'));
         li.appendChild(createEl('span', '', msgText));
         rows.appendChild(li);
-        if (!blocked) {
+        if (!blocked && !d.special) {
           if (nativeGpuDanmu) {
             queueNativeDanmu(d);
           } else if (canRenderScreen) {
             if (danmuScreenQueue.length >= 36) danmuScreenQueue.shift();
-            danmuScreenQueue.push(d);
+            danmuScreenQueue.push({ msg: d, expires: Date.now() + 4000 });
           }
         }
       }
@@ -1502,18 +1593,32 @@
         var hint = danmuFeed.querySelector('.hint');
         if (hint) hint.remove();
         danmuFeed.appendChild(rows);
-        while (danmuFeed.children.length > 80) danmuFeed.removeChild(danmuFeed.firstChild);
+        while (danmuFeed.children.length > 200) danmuFeed.removeChild(danmuFeed.firstChild);
         if (danmuAutoFollow) danmuFeed.scrollTop = danmuFeed.scrollHeight;
       }
     }
 
-    /* 网页模式下分帧发射画面弹幕；原生 libmpv 模式由 GPU osd-overlay 渲染，WebView 零重绘 */
-    if (!nativeGpuDanmu && canRenderScreen && danmuScreenQueue.length) {
+    // 短时拥堵时让队首等待空轨道。列表仍立即更新，过期消息不再追播。
+    receivedCount += incoming.length;
+    if (!nativeGpuDanmu && canRenderScreen && danmuScreenQueue.length && !danmuRetry) {
       if (!danmuViewportCache.width) refreshDanmuViewport();
-      danmuEngine.push(danmuScreenQueue.shift(), danmuViewportCache);
+      var now = Date.now();
+      while (danmuScreenQueue.length && danmuScreenQueue[0].expires <= now) danmuScreenQueue.shift();
+      if (danmuScreenQueue.length) {
+        var sent = danmuEngine.push(danmuScreenQueue[0].msg, danmuViewportCache);
+        if (sent === false && isAndroid) {
+          danmuRetry = setTimeout(function () {
+            danmuRetry = null;
+            if (danmuScreenQueue.length && !danmuFrame) danmuFrame = requestAnimationFrame(flushDanmu);
+          }, 100);
+        } else {
+          danmuScreenQueue.shift();
+          if (sent) shownCount++;
+        }
+      }
     }
-
-    if (danmuQueue.length || (!nativeGpuDanmu && canRenderScreen && danmuScreenQueue.length)) {
+    if (isAndroid) $('danmuCounts').textContent = '收到 ' + receivedCount + ' · 上屏 ' + shownCount;
+    if (danmuQueue.length || (!danmuRetry && !nativeGpuDanmu && canRenderScreen && danmuScreenQueue.length)) {
       danmuFrame = requestAnimationFrame(flushDanmu);
     }
   }
@@ -1521,12 +1626,12 @@
   function startDanmu(platform, roomId) {
     stopDanmu();
     resetDanmuUI('等待连接', '正在连接弹幕…');
-    state.danmuWarnKey = '';
     var client = DanmuManager.start(platform, roomId);
     if (!client) {
       log('弹幕客户端未能启动（' + platformName(platform) + '）');
       return null;
     }
+    if (client.setVisible && danmuOn) client.setVisible(danmuOn.checked);
     log('弹幕客户端已启动（' + platformName(platform) + '），等待连接…');
     return client;
   }
@@ -1541,6 +1646,13 @@
     if (!qnSel) return;
     var list = qualities && qualities.length ? qualities : (platform === 'bilibili' ? BILI_QUALITIES : []);
     qnSel.innerHTML = '';
+    if (isAndroid && list.length) {
+      var current = list.find(function (q) { return String(q.value) === String(selected); });
+      var adaptive = document.createElement('option');
+      adaptive.value = '';
+      adaptive.textContent = '自动' + (current && androidPolicy.auto ? ' · ' + current.label : '');
+      qnSel.appendChild(adaptive);
+    }
     if (!list.length) {
       var auto = document.createElement('option');
       auto.value = '';
@@ -1559,7 +1671,7 @@
       Array.prototype.forEach.call(qnSel.options, function (opt) {
         if (opt.value === wanted) found = true;
       });
-      qnSel.value = found ? wanted : String(list[0].value);
+      qnSel.value = isAndroid && androidPolicy.auto ? '' : (found ? wanted : String(list[0].value));
     }
     qnSel.dataset.platform = platform;
   }
@@ -1603,7 +1715,7 @@
     var frame = $('playerFrame');
     if (!frame) return false;
     if (frame.querySelector('.controls details[open]')) return true;
-    if (frame.querySelector('.volume-control:hover, .volume-control:focus-within, .volume-control.is-open')) return true;
+    if (frame.querySelector(isAndroid ? '.volume-control.is-open' : '.volume-control:hover, .volume-control:focus-within, .volume-control.is-open')) return true;
     var ctx = $('stageContextMenu');
     if (ctx && !ctx.hidden) return true;
     return false;
@@ -1741,9 +1853,20 @@
   }
 
   function scheduleStageRect() {
-    if (!state.native.embedded || stageRectRaf) return;
+    if ((!state.native.embedded && !androidSession) || stageRectRaf) return;
     stageRectRaf = requestAnimationFrame(function () {
       stageRectRaf = 0;
+      if (androidSession) {
+        var area = androidRect();
+        var signature = JSON.stringify(area);
+        if (lastStageRect !== signature) {
+          lastStageRect = signature;
+          mediaCommand('rect', area);
+          if (androidSession.active) syncStageHole(area);
+        }
+        return;
+      }
+      if (!state.native.embedded) return;
       var stage = $('stage');
       if (!stage) return;
       var rect = stage.getBoundingClientRect();
@@ -1796,16 +1919,29 @@
     var frame = $('playerFrame');
     if (!frame || frame.classList.contains('is-fullscreen') === active) return;
     frame.classList.toggle('is-fullscreen', active);
+    var levels = $('mobileLevels');
+    if (isAndroid && levels) {
+      setStatsHudVisible(false);
+      resetAndroidSample();
+      if (active) $('statsLevels').appendChild(levels);
+      else $('enhancePanel').insertBefore(levels, $('enhanceBody'));
+    }
+    document.documentElement.classList.toggle('player-expanded', active);
+    showPlayerControls(true);
     var button = $('fullscreenBtn');
     if (button) {
       button.setAttribute('aria-pressed', String(active));
       button.classList.toggle('is-fullscreen', active);
-      var fsLabel = active ? '退出全屏 (F)' : '全屏播放 (F)';
+      var fsLabel = isAndroid ? (active ? '退出横屏' : '横屏全屏播放')
+        : (active ? '退出全屏 (F)' : '全屏播放 (F)');
       button.title = fsLabel;
       button.setAttribute('aria-label', fsLabel);
     }
     if (state.native.embedded) {
       postEmbed({ type: 'fullscreen', active: active });
+    } else if (window.LiveHubFullscreen) {
+      // Android 的 WebView 会立即关闭 HTML 全屏，由 Activity 控制系统栏和方向。
+      window.LiveHubFullscreen.postMessage(active ? 'enter' : 'exit');
     } else if (active && frame.requestFullscreen) {
       frame.requestFullscreen().then(function () {
         if (!frame.classList.contains('is-fullscreen') && document.fullscreenElement === frame) {
@@ -1826,6 +1962,7 @@
   function initSelectPickers() {
     var menus = [];
     $$('select[data-picker]').forEach(function (select) {
+      if (isAndroid && select.id === 'dmSpeed') return;
       var menu = createEl('details', 'select-picker');
       if (select.id) menu.dataset.pickerId = select.id;
       var summary = createEl('summary', 'select-trigger');
@@ -1889,6 +2026,13 @@
       renderOptions();
     });
     var danmuSettings = document.querySelector('.danmu-settings');
+    if (isAndroid) {
+      [danmuSettings].concat(menus).forEach(function (menu) {
+        menu.addEventListener('toggle', function () {
+          if (menu.open && menu.closest('.controls') && state.statsHudOpen) setStatsHudVisible(false);
+        });
+      });
+    }
     danmuSettings.addEventListener('keydown', function (event) {
       if (event.key === 'Escape' && danmuSettings.open) {
         event.stopPropagation();
@@ -1923,8 +2067,18 @@
       settingsProfile.value = state.native.profile;
       syncSelectPicker(settingsProfile);
     }
+    var selected = state.native.profile;
+    if (isAndroid) {
+      var modes = MobileRenderer.modes(selected);
+      $$('#mobileLevels button').forEach(function (btn) {
+        var pressed = btn.dataset.scale
+          ? btn.dataset.scale === (modes.upscale ? mobileScale : 'off')
+          : btn.dataset.motion === (modes.interpolate ? mobileMotion : 'off');
+        btn.setAttribute('aria-pressed', String(pressed));
+      });
+    }
     $$('.profile-card').forEach(function (card) {
-      var active = card.dataset.profile === state.native.profile;
+      var active = card.dataset.profile === selected;
       card.classList.toggle('active', active);
       card.setAttribute('aria-pressed', active ? 'true' : 'false');
     });
@@ -1938,7 +2092,7 @@
     if (mode) mode.checked = state.native.enabled;
     if (url) url.value = state.native.baseUrl;
     if (auto) auto.checked = state.native.autoDowngrade;
-    if (profileSel) profileSel.hidden = false;
+    if (profileSel) profileSel.hidden = isAndroid;
     var badge = $('nativeBadge');
     if (badge) badge.hidden = !state.native.enabled;
     var stats = $('nativeStats');
@@ -1951,7 +2105,9 @@
     var note = $('enhanceNote');
     if (note) {
       if (!state.native.enabled || state.native.online === false) {
-        note.textContent = '当前为网页播放：画质档位不生效，可用锐化和暖色滤镜。';
+        note.textContent = isAndroid
+          ? '自动超分匹配显示区域，手动最高 2 倍。负载过高时逐级降低增强，稳定后尝试恢复。'
+          : '当前为网页播放：画质档位不生效，可用锐化和暖色滤镜。';
       } else if (state.native.embedded) {
         note.textContent = '原生播放中：超分、补帧和弹幕都由本机 GPU 渲染在这个窗口里。';
       } else {
@@ -2046,7 +2202,10 @@
     var modeText;
     var modeKind;
 
-    if (!enabled) {
+    if (androidSession) {
+      modeText = androidSession.active ? '原生播放' : '原生连接中';
+      modeKind = androidSession.active ? 'live' : 'warn';
+    } else if (!enabled) {
       modeText = '网页播放';
       modeKind = '';
     } else if (online === false) {
@@ -2065,6 +2224,12 @@
 
     setStatusPill($('homeEngineStatus'), modeText, modeKind);
     setStatusPill($('engineModeLabel'), modeText, modeKind);
+    if (window.LiveHubFullscreen) {
+      $('webEnhanceQuick').hidden = !!androidSession;
+      $('enhanceNote').textContent = androidSession
+        ? 'Media3 原生播放，超分和补帧都关闭时直接输出。播放失败时自动切换到网页。'
+        : '网页播放中，可在视频信息中重试原生播放。';
+    }
     setText('homeProfileLabel', meta.label);
     setText('homeProfileDesc', meta.desc);
     var toggleText = enabled ? '改用网页播放' : '使用原生播放';
@@ -2084,6 +2249,7 @@
     var qBadge = $('qualityBadge');
     if (qBadge) {
       if (enabled && online !== false) qBadge.textContent = nativeShortName() + ' · ' + meta.label;
+      else if (androidPolicy.bypass) qBadge.textContent = '流畅优先 · 增强已暂停';
       else if (hasWebFilter()) qBadge.textContent = '网页增强 · ' + meta.label;
       else qBadge.textContent = '网页播放';
     }
@@ -2120,6 +2286,107 @@
   }
 
   /* ---------------- 指标与网页滤镜 ---------------- */
+  function loadAdaptiveStream(stream) {
+    state.currentStream = stream;
+    renderQualityOptions(state.platform, stream.qualities, stream.selectedQuality);
+    renderLineOptions(streamLines(stream));
+    startWebPlayback(stream, state.platform, true);
+  }
+
+  function resetAndroidSample() {
+    state.webStats.reset();
+    androidPolicy.renderSample = null;
+    androidPolicy.busy = 0;
+  }
+
+  function androidTiers() {
+    return MobileRenderer.tiers(state.native.profile, mobileScale, mobileMotion);
+  }
+
+  function renderOverloaded(now) {
+    var stats = mobileRenderer.stats;
+    var prev = androidPolicy.renderSample;
+    if (!prev || prev.stats !== stats) {
+      androidPolicy.renderSample = { stats: stats, now: now, count: stats.scheduled, skipped: stats.skipped };
+      androidPolicy.busy = 0;
+      return false;
+    }
+    if (now - prev.now < 2900) return false;
+    var total = stats.scheduled - prev.count;
+    var missed = stats.skipped - prev.skipped;
+    androidPolicy.busy = total >= 45 && missed / total > .08 ? androidPolicy.busy + 1 : 0;
+    androidPolicy.renderSample = { stats: stats, now: now, count: stats.scheduled, skipped: stats.skipped };
+    if (androidPolicy.busy) state.webStats.stable = 0;
+    return androidPolicy.busy >= 2;
+  }
+
+  function adaptAndroidPlayback(direction) {
+    var policy = androidPolicy;
+    var stream = state.currentStream;
+    if (androidSession || !stream || !policy.ready || state.native.active || policy.pending || policy.rollback) return;
+    var tiers = androidTiers();
+    var step = policy.step || 0;
+    // 先降低渲染成本，保留用户目标。稳定后一次只恢复一级。
+    if ((direction === 'down' && hasWebFilter()) || (direction === 'up' && step > 0)) {
+      policy.step = direction === 'down' ? Math.min(step + 1, tiers.length - 1) : step - 1;
+      policy.bypass = policy.step > 0 && tiers[policy.step].profile === 'low';
+      resetAndroidSample();
+      applyWebFilters();
+      syncWebFilterUI();
+      log((direction === 'down' ? '播放负载高，降低增强开销' : '播放稳定，恢复一级增强') +
+        '（保护级别 ' + policy.step + '）');
+      return;
+    }
+    if (!policy.auto || Date.now() < policy.retryAfter) return;
+    // 仅在自动降档后尝试一次回升，避免设备持续过载时来回切换。
+    if (direction === 'up' && (!policy.lowered || policy.probed)) return;
+    var target = adjacentStreamQuality(stream, direction);
+    if (!target) return;
+    if (direction === 'up') policy.probed = true;
+    var generation = player._generation;
+    policy.pending = true;
+    PlatformAdapter.get(state.platform).resolveStream(state.roomId, { quality: target.value }).then(function (next) {
+      if (androidSession || policy !== androidPolicy || generation !== player._generation || document.hidden ||
+          !state.playing || state.native.active || state.currentStream !== stream) return;
+      if (String(next.selectedQuality) !== String(target.value) || !streamLines(next).length) {
+        throw new Error('平台未提供目标清晰度');
+      }
+      policy.rollback = { stream: stream, direction: direction };
+      if (direction === 'down') policy.lowered = true;
+      log((direction === 'down' ? '持续丢帧，自动降至' : '播放稳定，尝试恢复至') + target.label);
+      loadAdaptiveStream(next);
+    }).catch(function (error) {
+      if (policy !== androidPolicy) return;
+      if (direction === 'down') policy.retryAfter = Date.now() + 60000;
+      log('自动画质切换失败，保留原画质：' + error.message);
+    }).finally(function () { policy.pending = false; });
+  }
+
+  function mobileStats() {
+    var stats = mobileRenderer.stats;
+    var profile = state.native.profile;
+    var target = androidTiers()[androidPolicy.step || 0];
+    var modes = MobileRenderer.modes(target.profile);
+    var reason = androidPolicy.bypass ? '丢帧保护已暂停增强' : stats.error;
+    var upscale = '未开启', interp = '未开启';
+    if (modes.upscale || MobileRenderer.modes(profile).upscale) {
+      upscale = reason || (!modes.upscale ? '保护降档 · 暂停' : stats.size ? '时域 ' + stats.scale.toFixed(2) + '× → ' + stats.size :
+        stats.scale ? '已匹配显示尺寸 · 直出' : '等待视频帧');
+    }
+    if (modes.interpolate || MobileRenderer.modes(profile).interpolate) {
+      interp = reason || (stats.highFps ? '高帧率源，跳过补帧' : stats.generated
+        ? ({ eco: '省电', standard: '标准', fine: '精细' })[target.motion] + ' · 已插 ' + stats.generated + ' 帧' : '等待连续帧');
+    }
+    var fps = state.webStats.fps ? Math.round(state.webStats.fps) : 0;
+    var output = stats.active && stats.fps && !reason ? stats.fps : 0;
+    var size = stats.active && stats.size ? ' → ' + stats.size : '';
+    var label = reason ? '视频直出 · ' + reason : stats.active
+      ? (size ? '超分' : '') + (stats.generated && !stats.highFps ? (size ? ' + 补帧' : '补帧') : '') : '';
+    if (androidPolicy.step && !reason) label = (label || '视频直出') + ' · 自动降档';
+    return { upscale: upscale, interp: interp, size: size, label: label || '视频直出',
+      fps: fps ? fps + (output ? ' → ' + output : '') + ' fps' : '—' };
+  }
+
   function sampleWebStats() {
     if (!video) return;
     var width = video.videoWidth || 0;
@@ -2130,23 +2397,25 @@
     var now = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
     var hasVideo = !!(state.playing && width > 0);
 
-    if (hasVideo && !video.paused && frames > 0) {
-      if (state.webStats.lastAt && frames > state.webStats.lastFrames) {
-        var dt = (now - state.webStats.lastAt) / 1000;
-        if (dt > 0.2) state.webStats.fps = (frames - state.webStats.lastFrames) / dt;
-      }
-      state.webStats.lastAt = now;
-      state.webStats.lastFrames = frames;
+    if (hasVideo && !video.paused && !video.seeking && !document.hidden && frames > 0) {
+      var direction = state.webStats.sample(now, frames, dropped);
+      if (mobileRenderer && renderOverloaded(now)) direction = 'down';
+      if (isAndroid && direction) adaptAndroidPlayback(direction);
     } else {
-      state.webStats.lastAt = 0;
-      state.webStats.lastFrames = 0;
-      state.webStats.fps = 0;
+      state.webStats.reset();
     }
-
+    var rate = state.webStats.dropRate;
+    state.webStats.dropText = String(dropped) + (rate == null ? '' : ' · 近期 ' + (rate * 100).toFixed(1) + '%');
     setMetric('metricResolution', hasVideo ? (width + ' × ' + height) : '—');
     setMetric('metricFps', state.webStats.fps > 0 ? (Math.round(state.webStats.fps) + ' fps') : '—');
-    setMetric('metricDrop', hasVideo && quality ? String(dropped) : (hasVideo ? String(dropped || 0) : '—'));
+    setMetric('metricDrop', hasVideo ? state.webStats.dropText : '—');
     setMetric('metricDecode', hasVideo ? '网页 MSE' : '—');
+    if (mobileRenderer && hasVideo) {
+      var mobile = mobileStats();
+      setMetric('metricResolution', width + ' × ' + height + mobile.size);
+      setMetric('metricFps', mobile.fps);
+      setMetric('metricDecode', 'WebView · ' + mobile.label);
+    }
   }
 
   function formatBitrate(bps) {
@@ -2180,7 +2449,10 @@
   function setStatsHudVisible(visible) {
     state.statsHudOpen = !!visible;
     var hud = $('streamStatsOverlay');
-    if (hud) hud.hidden = !state.statsHudOpen;
+    if (hud) {
+      hud.hidden = !state.statsHudOpen;
+      if (visible) hud.scrollTop = 0;
+    }
     var btn = $('streamInfoBtn');
     if (btn) {
       btn.classList.toggle('is-active', state.statsHudOpen);
@@ -2245,6 +2517,27 @@
   function updateStreamStatsHud() {
     if (!state.statsHudOpen) return;
     var lineText = activeLineLabel(true) || '—';
+    if (androidSession && androidSession.active && androidSession.data) {
+      var d = androidSession.data;
+      var gpu = d.gpu;
+      var sr = gpu && gpu.width > d.width;
+      $('renderRow').hidden = !gpu;
+      setMetric('statEngine', 'Media3 · ' + androidSession.kind.toUpperCase() + (gpu ? ' · GLES 3' : ''));
+      setMetric('statResolution', d.width + ' × ' + d.height + (sr ? ' → ' + gpu.width + ' × ' + gpu.height : ''));
+      setMetric('statFps', androidSession.fps ? androidSession.fps + (gpu && gpu.fps ? ' → ' + gpu.fps : '') + ' fps' : '—');
+      setMetric('statUpscale', sr ? '时域超分 · ' + (gpu.width / d.width).toFixed(2) + '×' :
+        gpu && gpu.scale !== 'off' ? '已匹配显示尺寸' : '关闭');
+      setMetric('statInterp', !gpu || gpu.motion === 'off' ? '关闭' : gpu.high ? '高帧率源 · 跳过' :
+        ({ eco: '省电', standard: '标准', fine: '精细' })[gpu.motion] + ' · 已插 ' + gpu.generated + ' 帧');
+      if (gpu) setMetric('statRender', '输入 ' + gpu.inputs + ' · 迟到 ' + gpu.late + ' · 跳过 ' + gpu.skipped);
+      setMetric('statBitrate', '—');
+      setMetric('statCodec', 'MediaCodec · ' + d.audioHz / 1000 + ' kHz');
+      setMetric('statDrop', String(d.dropped));
+      setMetric('statCache', (d.buffer / 1000).toFixed(1) + 's');
+      setMetric('statLine', lineText);
+      setMetric('statProfile', gpu ? '原生增强' : d.gpuError ? '增强不可用 · 已直出' : '原生直出');
+      return;
+    }
     if (state.native.enabled && state.native.active) {
       var st = state.native.lastStatus || {};
       var last = st.last || {};
@@ -2352,8 +2645,6 @@
     var width = video ? (video.videoWidth || 0) : 0;
     var height = video ? (video.videoHeight || 0) : 0;
     var hasVideo = !!(state.playing && width > 0);
-    var quality = (video && typeof video.getVideoPlaybackQuality === 'function') ? video.getVideoPlaybackQuality() : null;
-    var dropped = quality ? quality.droppedVideoFrames : (video && video.webkitDroppedFrameCount || 0);
     var bufSec = '';
     if (video && video.buffered && video.buffered.length) {
       try {
@@ -2364,23 +2655,51 @@
     setMetric('statEngine', hasVideo ? '网页 MSE (' + (player && player._activeKind ? player._activeKind.toUpperCase() : 'HTML5') + ')' : '网页待机');
     setMetric('statResolution', hasVideo ? (width + ' × ' + height) : '—');
     setMetric('statFps', state.webStats.fps > 0 ? (state.webStats.fps.toFixed(1) + ' fps') : '—');
+    if (mobileRenderer) {
+      var mobile = mobileStats();
+      setMetric('statResolution', hasVideo ? width + ' × ' + height + mobile.size : '—');
+      setMetric('statFps', mobile.fps);
+      var render = mobileRenderer.stats;
+      $('renderRow').hidden = !render.active;
+      setMetric('statRender', (render.hz ? '约 ' + render.hz + ' Hz' : '采样中') +
+        ' · 跳过 ' + (render.scheduled ? (100 * render.skipped / render.scheduled).toFixed(1) : '0') + '%');
+      setMetric('statUpscale', mobile.upscale);
+      setMetric('statInterp', mobile.interp);
+      setMetric('statBitrate', '—');
+      setMetric('statCodec', hasVideo ? 'WebView · ' + (mobileRenderer.stats.active ? 'WebGL2' : '视频直出') : '—');
+      setMetric('statDrop', hasVideo ? state.webStats.dropText : '—');
+      setMetric('statCache', bufSec || '—');
+      setMetric('statLine', lineText);
+      setMetric('statProfile', profileLabel(state.native.profile) + (androidPolicy.bypass ? '（已暂停）' : androidPolicy.step ? '（自动降档）' : ''));
+      return;
+    }
     var webUpParts = [];
-    if (state.webFilters.sharp) webUpParts.push(Number(state.webFilters.sharp) > 1 ? '细节增强(强)' : '锐化增强');
-    if (state.webFilters.vivid) webUpParts.push('色彩强化');
-    if (state.webFilters.warm) webUpParts.push('暖色');
+    if (hasWebFilter() && state.webFilters.sharp) {
+      webUpParts.push(isAndroid ? '对比度增强' : (Number(state.webFilters.sharp) > 1 ? '细节增强(强)' : '锐化增强'));
+    }
+    if (hasWebFilter() && state.webFilters.vivid) webUpParts.push('色彩强化');
+    if (hasWebFilter() && state.webFilters.warm) webUpParts.push('暖色');
     var webRenderer = (player && player._gfx) ? 'WebGL2' : 'GPU 合成器';
     setMetric('statUpscale', webUpParts.length ? (webRenderer + ' · ' + webUpParts.join(' + ')) : '未开启');
-    setMetric('statInterp', state.webFilters.smooth ? 'rVFC 逐帧同步（生效中）' : '未开启');
+    setMetric('statInterp', player && player.smooth ? 'rVFC 逐帧同步（生效中）' : '未开启');
     setMetric('statBitrate', '—');
-    setMetric('statCodec', hasVideo ? (hasWebFilter() ? (webRenderer + ' 增强') : '浏览器硬件解码') : '—');
-    setMetric('statDrop', hasVideo ? String(dropped || 0) : '—');
+    setMetric('statCodec', hasVideo ? (hasWebFilter() ? (webRenderer + ' 增强') : '浏览器解码') : '—');
+    setMetric('statDrop', hasVideo ? state.webStats.dropText : '—');
     setMetric('statCache', bufSec || '—');
     setMetric('statLine', lineText);
     setMetric('statProfile', hasWebFilter() ? ('网页 · ' + profileLabel(state.native.profile)) : '网页播放');
   }
 
   function updateEnhanceMetrics() {
-    if (state.native.enabled) {
+    if (androidSession && androidSession.active && androidSession.data) {
+      var d = androidSession.data, gpu = d.gpu;
+      var size = d.width + ' × ' + d.height;
+      if (gpu && gpu.width > d.width) size += ' → ' + gpu.width + ' × ' + gpu.height;
+      setMetric('metricResolution', size);
+      setMetric('metricFps', androidSession.fps ? androidSession.fps + (gpu && gpu.fps ? ' → ' + gpu.fps : '') + ' fps' : '—');
+      setMetric('metricDrop', String(d.dropped));
+      setMetric('metricDecode', 'MediaCodec' + (gpu ? ' · GLES 3' : ' · 直出'));
+    } else if (state.native.enabled) {
       var st = state.native.lastStatus || {};
       var last = (state.native.active && st.last) || null;
       var shaderInfo = summarizeNativeShaders(st.shaders && st.shaders.found, st.shaders && st.shaders.missing);
@@ -2447,22 +2766,45 @@
   }
 
   function hasWebFilter() {
-    return !!(state.webFilters.smooth || state.webFilters.sharp || state.webFilters.warm || state.webFilters.vivid);
+    var modes = isAndroid && MobileRenderer.modes(state.native.profile);
+    return !androidPolicy.bypass && !!((modes && (modes.upscale || modes.interpolate)) || (!isAndroid && state.webFilters.smooth) || state.webFilters.sharp || state.webFilters.warm || state.webFilters.vivid);
   }
 
   function applyWebFilters() {
     if (!player) return;
-    player.setSmooth(!!state.webFilters.smooth);
+    if (mobileRenderer) {
+      if ((androidSession && androidSession.active) || androidPolicy.bypass || !androidPolicy.ready) mobileRenderer.stop();
+      else {
+        var target = androidTiers()[androidPolicy.step || 0];
+        mobileRenderer.start(target.profile, target.scale, target.motion);
+      }
+    }
+    player.setSmooth(!isAndroid && !!state.webFilters.smooth);
+    if (androidPolicy.bypass) {
+      player.setFilter({ sharpen: false, warm: false, vivid: false });
+      if (mobileRenderer) filterCanvas.style.filter = '';
+      return;
+    }
     player.setFilter({
       sharpen: state.webFilters.sharp || false,
       warm: !!state.webFilters.warm,
       vivid: !!state.webFilters.vivid
     });
+    if (mobileRenderer) filterCanvas.style.filter = video.style.filter;
   }
 
   function applyWebProfilePreset(profile) {
+    androidPolicy.step = 0;
+    androidPolicy.bypass = false;
     var preset = WEB_PROFILE_PRESETS[profile] || WEB_PROFILE_PRESETS.balanced;
-    state.webFilters.smooth = !!preset.smooth;
+    if (isAndroid) {
+      // 旧测试包将超分、补帧映射到了色彩预设。切换档位时清除旧预设。
+      state.webStats.reset();
+      preset = profile === 'balanced' ? WEB_PROFILE_PRESETS.balanced : WEB_PROFILE_PRESETS.low;
+      state.webFilters.warm = false;
+      store('livehub_web_warm', '0');
+    }
+    state.webFilters.smooth = !isAndroid && !!preset.smooth;
     state.webFilters.sharp = preset.sharp || false;
     state.webFilters.vivid = !!preset.vivid;
     store('livehub_web_smooth', state.webFilters.smooth ? '1' : '0');
@@ -2478,15 +2820,18 @@
       if (map[key]) map[key].checked = !!state.webFilters[key];
     });
     $$('.web-filter-btn').forEach(function (btn) {
-      var active = !!state.webFilters[btn.dataset.webFilter];
+      var active = !androidPolicy.bypass && !!state.webFilters[btn.dataset.webFilter];
       btn.classList.toggle('active', active);
       btn.setAttribute('aria-pressed', active ? 'true' : 'false');
     });
-    syncEngineUI();
+    if (isAndroid) syncProfileUI();
+    else syncEngineUI();
   }
 
   function setWebFilter(key, value, silent) {
     if (!(key in state.webFilters)) return;
+    androidPolicy.step = 0;
+    androidPolicy.bypass = false;
     state.webFilters[key] = !!value;
     store('livehub_web_' + key, value ? '1' : '0');
     applyWebFilters();
@@ -2498,21 +2843,255 @@
   }
 
   /* ---------------- 播放 ---------------- */
-  function startWebPlayback(stream, platform) {
+  var androidSession = null, androidSerial = 0, suspendedAndroid = null;
+  var levelsChanged = false;
+
+  // 仅记录最近成功的线路标号和域名，不缓存含短期签名的流地址。
+  function biliLineHost(line) {
+    try { return new URL(new URL(line.url).searchParams.get('url')).host; }
+    catch (e) { return ''; }
+  }
+
+  function recentBiliLines() {
+    try {
+      var entries = JSON.parse(stored('livehub_bili_lines', '[]'));
+      return entries.filter(function (entry) { return entry && Date.now() - entry.time < 1800000; }).slice(0, 12);
+    } catch (e) { return []; }
+  }
+
+  function preferBiliLine(lines, room) {
+    if (lines.length < 2) return;
+    var recent = recentBiliLines().find(function (entry) { return entry.room === room; });
+    if (!recent || recent.kind !== lines[0].kind) return;
+    var index = lines.findIndex(function (line) {
+      return recent.host && line.kind === recent.kind && biliLineHost(line) === recent.host;
+    });
+    if (index < 0) index = lines.findIndex(function (line) {
+      return line.kind === recent.kind && line.index === recent.index;
+    });
+    if (index > 0) lines.unshift(lines.splice(index, 1)[0]);
+  }
+
+  function androidRect() {
+    var r = $('stage').getBoundingClientRect();
+    return {
+      x: Math.round(r.left), y: Math.round(r.top), width: Math.round(r.width),
+      height: Math.round(r.height), viewport: window.innerWidth,
+      visible: state.route === 'watch' && r.width > 0 && r.height > 0
+    };
+  }
+
+  function androidPost(payload) {
+    try {
+      window.LiveHubFullscreen.postMessage(JSON.stringify(payload));
+      return true;
+    } catch (e) { return false; }
+  }
+
+  function saveAndroidLevels() {
+    androidPost({ action: 'saveLevels', saved: {
+      profile: state.native.profile, scale: mobileScale, motion: mobileMotion
+    } });
+  }
+
+  function mediaCommand(action, rect) {
+    if (!androidSession) return false;
+    var levels = {};
+    if (action === 'levels') {
+      var modes = MobileRenderer.modes(state.native.profile);
+      levels.scale = modes.upscale ? mobileScale : 'off';
+      levels.motion = modes.interpolate ? mobileMotion : 'off';
+      levels.anime = state.native.profile === 'anime';
+    }
+    return androidPost({
+      levels: levels, rect: rect,
+      action: action, id: androidSession.id, kind: androidSession.kind,
+      fastFailover: state.platform === 'bilibili' && !!androidSession.alternate,
+      url: action === 'play' ? (androidSession.raceUrl || androidSession.url) : undefined,
+      volume: video.muted ? 0 : video.volume
+    });
+  }
+
+  function stopAndroidSession(resume) {
+    var old = androidSession;
+    if (!old) return;
+    clearTimeout(old.timer);
+    mediaCommand('stop');
+    androidSession = null;
+    lastStageRect = '';
+    document.documentElement.classList.remove('media3-playing');
+    syncStageHole(null);
+    $('androidEngine').textContent = '切换到原生播放';
+    syncEngineUI();
+    if (resume && (old.active || old.first) && state.playing && old.stream === state.currentStream) {
+      setStageState('loading');
+      log('网页接管当前线路 · ' + old.kind.toUpperCase());
+      if (!player.playLine(old.kind, old.index)) player.loadStream(old.webStream);
+    }
+  }
+
+  // 自动起播只准备网页候选线路，不启动第二个解码器。手动重试时保留网页画面直到原生就绪。
+  function startAndroidLine(kind, index, first, alternate, race) {
+    if (!window.LiveHubFullscreen || !state.playing || !state.currentStream) return false;
+    var url = (kind === 'hls' ? player._hlsCandidates : player._flvCandidates)[index];
+    if (!url || !url.startsWith(location.origin + '/stream?')) return false;
+    stopAndroidSession(false);
+    if (first) {
+      androidPolicy.ready = false;
+      mobileRenderer.stop();
+      setStageState('loading');
+    }
+    var session = androidSession = { id: ++androidSerial, kind: kind, index: index, url: url,
+      stream: state.currentStream, webStream: player.currentStream, first: first, alternate: alternate };
+    if (race && race.length > 1) {
+      var request = new URL(url);
+      session.race = race;
+      race.slice(1).forEach(function (candidate, i) {
+        request.searchParams.set('bili_alt' + (i + 1), new URL(candidate.url).searchParams.get('url'));
+      });
+      session.raceUrl = request.href;
+    }
+    if (lineSel) {
+      lineSel.value = kind + ':' + index;
+      syncSelectPicker(lineSel);
+    }
+    $('androidEngine').textContent = '正在启动原生播放 · 改用网页';
+    lastStageRect = '';
+    session.timer = setTimeout(function () {
+      if (session !== androidSession) return;
+      stopAndroidSession(true);
+      toast('原生播放超时，已切换网页播放', 'warn');
+    }, 11000);
+    if (!mediaCommand('play', androidRect())) stopAndroidSession(true);
+    return true;
+  }
+
+  function initAndroidEngine() {
+    var btn = $('androidEngine');
+    btn.hidden = false;
+    window.addEventListener('livehub-levels', function (e) {
+      if (levelsChanged) return;
+      var pref = e.detail;
+      if (!Object.prototype.hasOwnProperty.call(PROFILE_META, pref.profile)) {
+        saveAndroidLevels();
+        return;
+      }
+      state.native.profile = pref.profile;
+      if (['auto', '1.25', '1.5', '2'].includes(pref.scale)) mobileScale = pref.scale;
+      if (['eco', 'standard', 'fine'].includes(pref.motion)) mobileMotion = pref.motion;
+      store('livehub_native_profile', state.native.profile);
+      store('livehub_android_scale', mobileScale);
+      store('livehub_android_motion', mobileMotion);
+      syncProfileUI();
+      if (androidSession && androidSession.active) mediaCommand('levels');
+    });
+    androidPost({ action: 'readLevels' });
+    btn.addEventListener('click', function () {
+      if (androidSession) { stopAndroidSession(true); return; }
+      if (!androidPolicy.ready || !startAndroidLine(player._activeKind, player._activeIndex, false)) {
+        toast('当前线路暂不支持原生播放', 'warn');
+      }
+    });
+    window.addEventListener('livehub-media', function (e) {
+      var s = androidSession, data = e.detail;
+      if (!s || s.id !== data.id) return;
+      if (data.gpuError && !s.gpuError) toast('GPU 增强不可用，已恢复原生直出', 'warn');
+      s.gpuError = !!data.gpuError;
+      if (s.race && s.race[data.winner]) {
+        var chosen = s.race[data.winner];
+        s.alternate = s.race.find(function (line) { return line.index !== chosen.index; });
+        s.index = chosen.index;
+        s.url = chosen.url;
+        if (lineSel) { lineSel.value = s.kind + ':' + s.index; syncSelectPicker(lineSel); }
+        log('B站自动测速 · ' + s.race.length + ' 条线路中选用线路 ' + (s.index + 1));
+        s.race = null;
+      }
+      if (data.status === 'fallback') {
+        // 自动起播无数据或缺少音轨时只换一次线路，避免反复切换或干扰手动选线。
+        if (!s.active && s.alternate && (!data.buffer || data.audioHz === 0) && s.stream === state.currentStream &&
+            startAndroidLine(s.alternate.kind, s.alternate.index, true)) {
+          log('原生首选线路音视频不完整，尝试备用线路');
+          return;
+        }
+        stopAndroidSession(true);
+        toast('原生线路不可用，已切换网页播放', 'warn');
+        return;
+      }
+      if (data.status === 'ready' && !s.active) {
+        clearTimeout(s.timer);
+        s.active = true;
+        if (state.platform === 'bilibili') {
+          var recent = recentBiliLines().filter(function (entry) { return entry.room !== state.roomId; });
+          recent.unshift({ room: state.roomId, kind: s.kind, index: s.index, host: biliLineHost(s), time: Date.now() });
+          store('livehub_bili_lines', JSON.stringify(recent.slice(0, 12)));
+        }
+        androidPolicy.ready = false;
+        androidPolicy.rollback = null;
+        mobileRenderer.stop();
+        if (!s.first) {
+          player.destroy();
+          player.currentStream = s.webStream;
+        }
+        mediaCommand('volume');
+        document.documentElement.classList.add('media3-playing');
+        syncStageHole(androidRect());
+        mediaCommand('levels');
+        setStageState('playing');
+        scheduleStageRectSettled();
+        syncEngineUI();
+        btn.textContent = '切换到网页播放';
+        log('Android 原生播放 · Media3 ' + s.kind.toUpperCase() + ' · 取流 ' + state.resolveMs +
+          'ms · 首帧 ' + Math.round(performance.now() - state.playStarted) + 'ms');
+      }
+      if (!s.active) return;
+      var now = performance.now();
+      if (s.data && now - s.at > 500) s.fps = Math.round((data.shown - s.data.shown) * 1000 / (now - s.at));
+      s.at = now;
+      s.data = data;
+      updateEnhanceMetrics();
+    });
+    video.addEventListener('volumechange', function () { mediaCommand('volume'); });
+    document.addEventListener('visibilitychange', function () {
+      if (document.hidden && androidSession) {
+        suspendedAndroid = androidSession;
+        stopAndroidSession(false);
+      } else if (!document.hidden && suspendedAndroid) {
+        var old = suspendedAndroid;
+        suspendedAndroid = null;
+        if (!androidSession && old.stream === state.currentStream && state.playing) {
+          if (!old.first && !old.active) return;
+          startAndroidLine(old.kind, old.index, true);
+        }
+      }
+    });
+  }
+
+  function startWebPlayback(stream, platform, webOnly) {
+    stopAndroidSession(false);
     stopNativePolling();
     state.native.active = false;
     var webStream = (window.PlatformAdapter && PlatformAdapter.webPlayableStream)
       ? PlatformAdapter.webPlayableStream(platform, stream)
       : stream;
-    if (webStream && webStream.webProxied) log('网页播放经本地媒体代理转发');
+    if (webStream && webStream.webProxied) log('使用本地媒体代理转发');
     if (video) {
       var vol = Number($('volume') ? $('volume').value : 80);
       video.volume = Math.max(0, Math.min(1, vol / 100));
       video.muted = state.muted || vol === 0;
     }
     setStageUnmuteVisible(false);
-    player.loadStream(webStream);
     state.playing = true;
+    var nativeStarted = false;
+    if (window.LiveHubFullscreen && !webOnly) {
+      player.prepareStream(webStream);
+      var candidates = streamLines(webStream);
+      if (platform === 'bilibili') preferBiliLine(candidates, state.roomId);
+      var line = candidates[0];
+      var race = platform === 'bilibili' && line && line.kind === 'flv'
+        ? candidates.filter(function (c) { return c.kind === 'flv'; }).slice(0, 3) : null;
+      if (line) nativeStarted = startAndroidLine(line.kind, line.index, true, candidates[1], race);
+    }
+    if (!nativeStarted) player.loadStream(webStream);
     syncLineUI();
     applyWebFilters();
     setStageState('loading');
@@ -2696,6 +3275,9 @@
   }
 
   function stopPlayback(silent) {
+    suspendedAndroid = null;
+    stopAndroidSession(false);
+    if (!silent) setPlayerFullscreen(false);
     state.playRequestId++;
     if (huyaReplayTimer) {
       clearTimeout(huyaReplayTimer);
@@ -2706,6 +3288,12 @@
     stopNativePolling();
     state.playing = false;
     state.currentStream = null;
+    if (isAndroid) {
+      if (mobileRenderer) mobileRenderer.stop();
+      androidPolicy = { auto: androidPolicy.auto };
+      state.webStats.reset();
+      syncWebFilterUI();
+    }
     clearLineOptions();
     state.native.active = false;
     state.native.switching = false;
@@ -2831,10 +3419,15 @@
     if (useWebPreset) {
       state.native.profile = profile;
       store('livehub_native_profile', profile);
+      if (window.LiveHubFullscreen) {
+        levelsChanged = true;
+        saveAndroidLevels();
+      }
       applyWebProfilePreset(profile);
       syncProfileUI();
-      log('网页画质档位：' + profileLabel(profile));
-      toast('网页画质增强：' + profileLabel(profile), 'success');
+      if (androidSession && androidSession.active) mediaCommand('levels');
+      log((androidSession ? '原生' : '网页') + '画质档位：' + profileLabel(profile));
+      if (!isAndroid) toast('网页画质增强：' + profileLabel(profile), 'success');
       return;
     }
     setNativeProfile(profile);
@@ -2861,7 +3454,9 @@
 
     var known = meta || findKnownRoom(platform, roomId) || {};
     stopPlayback(true);
+    if (isAndroid && (qnSel.dataset.platform !== platform || !qnSel.value)) androidPolicy.auto = true;
     var requestId = ++state.playRequestId;
+    state.playStarted = performance.now();
 
     state.platform = platform;
     state.roomId = roomId;
@@ -2905,6 +3500,7 @@
     adapter.resolveStream(roomId, opts).then(function (stream) {
       if (requestId !== state.playRequestId) return;
       state.currentStream = stream;
+      state.resolveMs = Math.round(performance.now() - state.playStarted);
       var merged = {
         platform: platform,
         roomId: roomId,
@@ -2959,7 +3555,7 @@
 
       return startPlayback(stream, platform, roomId).then(function () {
         if (requestId !== state.playRequestId) return;
-        startDanmu(platform, roomId);
+        startDanmu(platform, platform === 'douyin' && !window.LiveHubFullscreen && stream.danmuRoomId || roomId);
         log('播放器已启动，等待弹幕连接…');
         highlightRoomInList();
         syncEngineUI();
@@ -3224,6 +3820,7 @@
   }
 
   function submitRoomInput() {
+    if (isAndroid && roomInput) roomInput.blur();
     var raw = roomInput ? roomInput.value.trim() : '';
     var parsed = PlatformAdapter.parseRoomInput(state.browsePlatform, raw);
     if (parsed.kind === 'empty') {
@@ -3627,11 +4224,27 @@
   }
 
   /* ---------------- 初始化与事件 ---------------- */
+  function refreshMobileViewport() {
+    if (!mobileRenderer) return;
+    var stage = $('stage');
+    $('playerFrame').style.setProperty('--menu-height', Math.max(60, stage.clientHeight - 70) + 'px');
+    mobileRenderer.resize(stage.clientWidth, stage.clientHeight, window.devicePixelRatio || 1);
+  }
+
   function initPlayer() {
+    if (isAndroid) {
+      mobileRenderer = new MobileRenderer(video, filterCanvas);
+      refreshMobileViewport();
+    }
     player = new LivePlayer(video, filterCanvas, {
-      disableWebGLFilter: !!state.native.embedded,
+      disableWebGLFilter: isAndroid || !!state.native.embedded,
+      fastFlvFailover: isAndroid,
       onStatus: function (s) {
         if (s === 'playing' && !state.native.active) {
+          refreshMobileViewport();
+          androidPolicy.ready = true;
+          androidPolicy.rollback = null;
+          if (mobileRenderer) applyWebFilters();
           setStageState('playing');
           syncMuteUI();
         }
@@ -3643,6 +4256,10 @@
         log('浏览器拦截了有声自动播放，已自动静音起播，点击画面可恢复声音');
       },
       onLine: function (info) {
+        stopAndroidSession(false);
+        state.webStats.reset();
+        androidPolicy.ready = false;
+        if (mobileRenderer) mobileRenderer.stop();
         if (!lineSel) return;
         lineSel.value = info.kind + ':' + info.index;
         syncSelectPicker(lineSel);
@@ -3652,6 +4269,16 @@
         }
       },
       onError: function (e) {
+        if (mobileRenderer) mobileRenderer.stop();
+        androidPolicy.ready = false;
+        if (androidPolicy.rollback) {
+          var previous = androidPolicy.rollback;
+          androidPolicy.rollback = null;
+          if (previous.direction === 'down') androidPolicy.retryAfter = Date.now() + 60000;
+          log('新清晰度无法起播，恢复上一个可用流');
+          loadAdaptiveStream(previous.stream);
+          return;
+        }
         var message = (e && e.message) || '播放错误';
         recordDiagnosticError('player', message);
         log('播放错误：' + message);
@@ -3675,7 +4302,7 @@
 
   function initDanmu() {
     danmuEngine = new DanmuEngine(danmakuLayer, {
-      maxOnScreen: 18, fontSize: 24, showUser: false, dropWhenBusy: true
+      mobile: isAndroid, maxOnScreen: 18, fontSize: 24, showUser: false, dropWhenBusy: true
     });
     danmuEngine.start();
   }
@@ -3772,6 +4399,8 @@
 
   function applyDanmuVisibility(visible) {
     danmuOn.checked = visible;
+    var chat = DanmuManager.current && DanmuManager.current();
+    if (chat && chat.setVisible) chat.setVisible(visible);
     $('setDanmuOn').checked = visible;
     var dmSettingsEl = $('danmuSettings');
     if (dmSettingsEl && !visible) dmSettingsEl.open = false;
@@ -3785,7 +4414,7 @@
       danmuScreenQueue.length = 0;
       clearNativeDanmu();
       DanmuManager.pause();
-      if (scLayer) scLayer.replaceChildren();
+      clearSuperCards();
     }
     syncNativeDanmuConfig();
   }
@@ -3794,9 +4423,11 @@
     danmuKeywords = $('dmFilter').value.toLowerCase().split(/[,，、;；\n]/).map(function (word) {
       return word.trim();
     }).filter(Boolean);
+    refreshSuperCards();
     $$('[data-message]', danmuFeed).forEach(function (node) {
       node.hidden = isDanmuBlocked(node.dataset.message);
     });
+    danmuScreenQueue.length = 0;
     if (danmuEngine) danmuEngine.clear();
     clearNativeDanmu();
   }
@@ -3834,6 +4465,11 @@
   }
 
   function bindEvents() {
+    function resetPlaybackSample() { resetAndroidSample(); }
+    document.addEventListener('visibilitychange', resetPlaybackSample);
+    document.addEventListener('visibilitychange', refreshSuperCards);
+    video.addEventListener('pause', resetPlaybackSample);
+    video.addEventListener('seeking', resetPlaybackSample);
     $$('[data-route]').forEach(function (node) {
       node.addEventListener('click', function (e) {
         var route = node.dataset.route;
@@ -3986,6 +4622,7 @@
     }
     if (danmuFeed) {
       danmuFeed.addEventListener('scroll', function () {
+        if (!danmuFeed.clientHeight) return;
         var nearBottom = danmuFeed.scrollHeight - danmuFeed.scrollTop - danmuFeed.clientHeight < 28;
         if (danmuAutoFollow !== nearBottom) {
           danmuAutoFollow = nearBottom;
@@ -4112,7 +4749,7 @@
         var btn = e.target && e.target.closest ? e.target.closest('.web-filter-btn') : null;
         if (!btn) return;
         var key = btn.dataset.webFilter;
-        setWebFilter(key, !state.webFilters[key]);
+        setWebFilter(key, androidPolicy.bypass || !state.webFilters[key]);
       });
     }
 
@@ -4225,6 +4862,12 @@
     document.addEventListener('click', function (e) {
       if (ctxMenu && !ctxMenu.hidden && !ctxMenu.contains(e.target)) hideStageContextMenu();
     });
+    window.addEventListener('livehub-exit-fullscreen', function () {
+      setPlayerFullscreen(false);
+    });
+    window.addEventListener('pagehide', function () {
+      if (window.LiveHubFullscreen) setPlayerFullscreen(false);
+    });
     document.addEventListener('fullscreenchange', function () {
       if (!document.fullscreenElement && !state.native.embedded) setPlayerFullscreen(false);
       scheduleStageRectSettled();
@@ -4275,6 +4918,16 @@
 
     if (qnSel) {
       qnSel.addEventListener('change', function () {
+        if (isAndroid) {
+          androidPolicy = { auto: !qnSel.value, ready: state.playing };
+          state.webStats.reset();
+          if (state.currentStream && (androidPolicy.auto || qnSel.value === String(state.currentStream.selectedQuality))) {
+            renderQualityOptions(state.platform, state.currentStream.qualities, state.currentStream.selectedQuality);
+            applyWebFilters();
+            syncWebFilterUI();
+            return;
+          }
+        }
         if (state.playing && state.roomId && state.platform === qnSel.dataset.platform) {
           playRoom(state.platform, state.roomId, false, state.roomMeta);
         }
@@ -4299,6 +4952,10 @@
             toast('切换线路失败：' + (err.message || ''), 'warn');
             log('本机线路切换失败：' + (err.message || err));
           });
+          return;
+        }
+        if (androidSession && startAndroidLine(kind, index, true)) {
+          log('原生切换线路：' + label);
           return;
         }
         if (!player || !player.playLine(kind, index)) {
@@ -4464,11 +5121,13 @@
       });
     }
     if (controlsEl) {
-      controlsEl.addEventListener('mouseenter', function () {
+      controlsEl.addEventListener('pointerenter', function (event) {
+        if (event.pointerType === 'touch') return;
         controlsHovered = true;
         showPlayerControls(false);
       });
-      controlsEl.addEventListener('mouseleave', function () {
+      controlsEl.addEventListener('pointerleave', function (event) {
+        if (event.pointerType === 'touch') return;
         controlsHovered = false;
         scheduleControlsHide();
       });
@@ -4563,12 +5222,15 @@
         scheduleStageRectSettled();
       }
     }, { passive: true });
+    // 安卓竖屏有时由整个文档滚动，横屏和桌面布局则由 view-stack 滚动。
+    if (isAndroid) window.addEventListener('scroll', scheduleStageRect, { passive: true });
     var viewStackNode = document.querySelector('.view-stack');
     if (viewStackNode) {
       viewStackNode.addEventListener('scroll', scheduleStageRect, { passive: true });
     }
     if (window.ResizeObserver) {
       stageResizeObserver = new ResizeObserver(function () {
+        refreshMobileViewport();
         refreshDanmuViewport();
         scheduleStageRect();
       });
@@ -4747,46 +5409,30 @@
     onDanmu: function (d) {
       if (d) queueDanmu(d);
     },
-    onSuperEvent: function (s) {
-      if (!s || !scLayer) return;
-      if (state.route !== 'watch' || (danmuOn && !danmuOn.checked) || isDanmuBlocked(s.text)) return;
-      var card = createEl('div', 'sc-card');
-      var head = createEl('div', 'sc-head');
-      if (s.price) head.appendChild(createEl('span', 'sc-price', s.price));
-      head.appendChild(createEl('b', '', s.user || ''));
-      card.appendChild(head);
-      card.appendChild(createEl('div', 'sc-body', s.text || ''));
-      scLayer.appendChild(card);
-      while (scLayer.children.length > 4) scLayer.removeChild(scLayer.firstChild);
-      setTimeout(function () { if (card.parentNode) card.parentNode.removeChild(card); }, 8000);
-      log('SC · ' + (s.user || '') + '：' + (s.text || ''));
-    },
+    onSuperEvent: showSuperCard,
     onDanmuStatus: function (st, detail) {
       var label = DANMU_STATUS_LABELS[st] || st || '未知';
-      setDanmuStatus(label + (detail ? ' · ' + detail : ''), DANMU_STATUS_KINDS[st] || '');
+      // 弹幕异常不打断观看，简短状态留在标题右侧，具体原因留在列表和日志中。
+      setDanmuStatus(st === 'error' ? '暂不可用' : label, DANMU_STATUS_KINDS[st] || '');
       log('弹幕状态：' + label + (detail ? '（' + detail + '）' : ''));
-
       var hint = danmuFeed ? danmuFeed.querySelector('.hint') : null;
-      if (st === 'connected') {
-        state.danmuWarnKey = '';
-        if (hint) hint.textContent = '弹幕已连接，等待消息…';
-      } else if (st === 'reconnecting') {
-        if (hint) hint.textContent = '弹幕重连中…';
-      } else if (st === 'error' || st === 'unavailable' || st === 'invalid_room' || st === 'decoding') {
-        if (hint) hint.textContent = '弹幕暂不可用：' + (detail || label);
-        var key = st + '|' + (detail || '');
-        if (state.danmuWarnKey !== key) {
-          state.danmuWarnKey = key;
-          toast('弹幕：' + (detail || label), 'warn');
-        }
-      }
+      if (!hint) return;
+      if (st === 'connected') hint.textContent = '弹幕已连接，等待消息…';
+      else if (st === 'connecting') hint.textContent = '正在连接弹幕…';
+      else if (st === 'reconnecting') hint.textContent = '弹幕重连中…';
+      else if (DANMU_STATUS_KINDS[st] === 'bad') hint.textContent = '弹幕暂不可用' + (detail ? ' · ' + detail : '');
     }
   };
   try { window.App.settings.biliCookie = stored('livehub_bili_cookie', ''); } catch (e) {}
 
   function init() {
-    if (typeof flvjs === 'undefined' || typeof Hls === 'undefined') {
-      log('警告：flv.js / hls.js 未加载，请检查网络或改用本地依赖');
+    var missing = [];
+    if (!window.flvjs || typeof window.flvjs.createPlayer !== 'function') missing.push('flv.js');
+    if (typeof window.Hls !== 'function') missing.push('hls.js');
+    if (missing.length) {
+      log('内置播放库加载失败：' + missing.join('、') + '，请检查安装包是否完整');
+    } else {
+      log('内置播放库已加载：flv.js ' + window.flvjs.version + ' · hls.js ' + window.Hls.version);
     }
     checkLocalProxy();
 
@@ -4826,7 +5472,52 @@
     }
     initTheme();
     initUiMode();
+    if (isAndroid) {
+      $$('.profile-card').forEach(function (card) {
+        var meta = PROFILE_META[card.dataset.profile];
+        card.title = meta.desc;
+        card.querySelector('.profile-name').textContent = meta.label;
+        card.querySelector('.profile-desc').textContent = meta.desc;
+      });
+      if (stored('livehub_android_renderer', '') !== '1') {
+        state.webFilters = { smooth: false, sharp: false, warm: false, vivid: false };
+        ['smooth', 'sharp', 'warm', 'vivid'].forEach(function (k) { store('livehub_web_' + k, '0'); });
+        store('livehub_android_renderer', '1');
+      }
+      document.documentElement.classList.add('android-player');
+      var levels = $('mobileLevels');
+      levels.hidden = false;
+      var scale = stored('livehub_android_scale', 'auto');
+      var motion = stored('livehub_android_motion', 'standard');
+      if (['auto', '1.25', '1.5', '2'].includes(scale)) mobileScale = scale;
+      if (['eco', 'standard', 'fine'].includes(motion)) mobileMotion = motion;
+      levels.addEventListener('click', function (event) {
+        var btn = event.target.closest('button');
+        if (!btn || btn.getAttribute('aria-pressed') === 'true') return;
+        var modes = MobileRenderer.modes(state.native.profile);
+        if (btn.dataset.scale) {
+          modes.upscale = btn.dataset.scale !== 'off';
+          if (modes.upscale) {
+            mobileScale = btn.dataset.scale;
+            store('livehub_android_scale', mobileScale);
+          }
+        } else {
+          modes.interpolate = btn.dataset.motion !== 'off';
+          if (modes.interpolate) {
+            mobileMotion = btn.dataset.motion;
+            store('livehub_android_motion', mobileMotion);
+          }
+        }
+        selectProfile(modes.upscale ? (modes.interpolate ? 'ultra' : 'quality') : (modes.interpolate ? 'smooth' : 'low'));
+        showPlayerControls(true);
+      });
+      $('fullscreenBtn').setAttribute('aria-label', '横屏全屏播放');
+      var sharpButton = document.querySelector('[data-web-filter="sharp"]');
+      sharpButton.title = sharpButton.textContent = '对比度';
+      $('setSharp').nextElementSibling.textContent = '增强对比度';
+    }
     initPlayer();
+    if (window.LiveHubFullscreen) initAndroidEngine();
     initDanmu();
     initDanmuPrefs();
     initVolume();
