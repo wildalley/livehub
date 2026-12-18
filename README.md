@@ -1,6 +1,6 @@
 # LiveHub
 
-支持 **B 站、斗鱼、虎牙和抖音** 的跨平台直播播放器，提供选台、搜索、多线路回退与实时弹幕。Android 默认使用 Media3 与 OpenGL ES 3，Linux 桌面版内嵌 libmpv，Windows 安装版和浏览器使用网页播放。
+支持 **B 站、斗鱼、虎牙和抖音** 的跨平台直播播放器，提供选台、搜索、多线路回退与实时弹幕。Android 默认使用 Media3 与 OpenGL ES 3，Linux、Windows、macOS 桌面版把 libmpv 画面内嵌在主窗口里，浏览器使用网页播放。
 
 [查看 v0.6.0 更新记录](CHANGELOG.md) · [Android 播放与画质](#android-播放与画质) · [弹幕与付费留言](#弹幕与付费留言)
 
@@ -11,6 +11,7 @@
 - **Tauri 2 桌面应用（v0.4 新增）**
   - `src-tauri/` 单进程运行：用 Rust 移植了 `tools/proxy.js`（`/proxy`、`/stream` HLS 改写、`/ws` 弹幕转发、`/bili-qr/*`）与 `tools/native-core.js`（`/play`、`/status` 等同名 API），前端无需任何改动。
   - Linux 下把 Tauri 窗口里的 WebView 移入 `GtkOverlay`，`libmpv` 的 `GtkGLArea` 垫在透明舞台之下，单窗口原生播放 + GPU 弹幕；页面除舞台外完全不透明，在开启窗口模糊的合成器（如 niri）下亮/暗主题也不会透出壁纸。
+  - Windows / macOS 安装版：WebView2 / WKWebView 背景透明，原生子视图（Win32 子窗口 / NSView）垫在其下，`libmpv` 在独立渲染线程用 OpenGL 绘制；页面经本地接口 `/embed` 上报舞台位置。安装包自带 libmpv，无需另装 mpv。
   - 直播间深链：`#/watch?platform=huya&room=333003`，可作为启动参数（`livehub '#/watch?platform=huya&room=333003'`），后续用于手机 / 电视端启动。
 - **多平台播放内核**
   - **内置 libmpv 原生宿主（默认）**：`native/livehub-player/` 在进程内直连 `libmpv render API + OpenGL`，无需安装外部 `mpv` 命令；切档不重启进程，支持 6 档画质预设、掉帧自动降档与多线路故障切换。
@@ -37,7 +38,8 @@
 
 | 平台 | 发布包 | 说明 |
 | --- | --- | --- |
-| **Windows x64 安装包** | `livehub-v*-windows-x64-setup.exe` / `.msi` | 双击安装，无需 Node.js；Tauri 版使用网页播放（需要原生 libmpv 画质增强请用下方 zip 包） |
+| **Windows x64 安装包** | `livehub-v*-windows-x64-setup.exe` / `.msi` | 双击安装，无需 Node.js；内置 libmpv，原生画面、超分补帧与 GPU 弹幕都在主窗口里 |
+| **macOS Apple Silicon 安装包** | `livehub-v*-macos-arm64.dmg` | 拖入“应用程序”，内置 libmpv，无需 Homebrew；未经公证，首次打开请右键 → 打开 |
 | **Android 手机** | `livehub-v*-android.apk` | 直接安装（arm64 / armv7），手机触控布局 |
 | **Android 电视** | `livehub-v*-android-tv.apk` | 出现在电视桌面（Leanback），启动即为遥控器 10-foot 布局，支持方向键导航 |
 | **Linux x86_64 · Tauri 桌面应用** | `livehub-app-v*-linux-x64.tar.gz` | 单个 `livehub` 可执行文件，无需 Node.js；需系统提供 `libmpv`、WebKitGTK 4.1（Arch：`mpv webkit2gtk-4.1`；Debian/Ubuntu：`libmpv2 libwebkit2gtk-4.1-0`） |
@@ -68,10 +70,10 @@ LIVEHUB_WEB_ROOT=$PWD ./src-tauri/target/release/livehub
 LIVEHUB_VERBOSE=1 ./src-tauri/target/release/livehub
 ```
 
-### Windows 安装包与 Android APK
+### Windows / macOS 安装包与 Android APK
 
 ```bash
-npm run app:windows      # Windows 上执行：生成 NSIS 安装包与 MSI
+npm run app:windows      # Windows 上执行：生成 NSIS 安装包与 MSI（先准备 libmpv，见下）
 npm run app:android      # 手机 APK（需 Android SDK / NDK、JDK 17+、rustup Android 目标）
 npm run app:android:preview  # ARM64 测试版，独立包名 app.livehub.preview，可与正式版共存
 npm run app:android:tv   # 电视 APK（cargo feature `tv`：启动即遥控器布局）
@@ -81,7 +83,11 @@ npm run app:android:tv   # 电视 APK（cargo feature `tv`：启动即遥控器�
 
 Android 构建环境变量：`ANDROID_HOME`、`NDK_HOME`、`JAVA_HOME`。发布签名从 `src-tauri/gen/android/keystore.properties`（不入库，字段 `storeFile` / `password` / `keyAlias`）或环境变量 `LIVEHUB_KEYSTORE_PATH` / `LIVEHUB_KEYSTORE_PASSWORD` / `LIVEHUB_KEY_ALIAS` 读取；CI 使用仓库密钥 `LIVEHUB_KEYSTORE_B64` 与 `LIVEHUB_KEYSTORE_PASSWORD`。
 
-Android 与 Windows 版在应用内运行同一套 Rust 本地服务（代理 / 弹幕转发），Android 默认使用 Media3，Windows 使用网页播放（flv.js / hls.js）。原生 libmpv 内嵌目前仅 Linux 桌面版提供。
+Windows 安装包需要 libmpv：在 MSVC 开发者命令行执行 `./tools/fetch-libmpv-windows.ps1`（下载 mpv-dev 并生成 `mpv.lib`），设置环境变量 `MPV_LIB_DIR` 为其输出目录，再把 `libmpv-2.dll` 复制到 `src-tauri/libmpv/`，`tauri.windows.conf.json` 会把它装到 exe 旁边。
+
+macOS 安装包：`brew install mpv dylibbundler`，在 `src-tauri/` 执行 `npx @tauri-apps/cli build --bundles app`，再运行 `tools/bundle-macos-app.sh src-tauri/target/release/bundle/macos/LiveHub.app dist/LiveHub.dmg`，把 libmpv 及其依赖打进 `.app` 并生成 DMG。
+
+Android 与桌面版在应用内运行同一套 Rust 本地服务（代理 / 弹幕转发），Android 默认使用 Media3，桌面版内嵌 libmpv；原生引擎不可用时自动改用网页播放（flv.js / hls.js）。
 播放器随应用分发 npm 官方包 flv.js@1.6.2 和 hls.js@1.5.13 的 dist 目录中的压缩脚本，许可证位于 js/ 下对应的 LICENSE.txt 文件。启动无需从 CDN 下载播放库，直播流仍需联网。
 
 ### Android 播放与画质
@@ -195,9 +201,12 @@ Tauri 桌面应用（单进程）：
 livehub (Rust · Tauri 2)
   ├─ 127.0.0.1:8095  axum：Web UI（编译进二进制）+ /proxy /stream /ws /bili-qr/*
   ├─ 127.0.0.1:8788  axum：原生播放 API（与 native-core.js 同名同字段）
-  └─ GTK 窗口
-       └─ GtkOverlay ─┬─ GtkGLArea  ← livehub-player（库形式：libmpv render API + GPU 弹幕）
-                      └─ WebKitGTK（透明舞台，页面其余部分不透明）
+  ├─ Linux：GTK 窗口
+  │    └─ GtkOverlay ─┬─ GtkGLArea  ← livehub-player（库形式：libmpv render API + GPU 弹幕）
+  │                   └─ WebKitGTK（透明舞台，页面其余部分不透明）
+  └─ Windows / macOS：Tauri 窗口
+       ├─ WebView2 / WKWebView（透明背景，舞台位置经 /embed 上报）
+       └─ Win32 子窗口 / NSView（垫在 WebView 之下）← livehub-player hosted：渲染线程 OpenGL
 ```
 
 Node 版：
@@ -218,7 +227,6 @@ Web UI (index.html + css/app.css + js/app.js + js/qr.js)
 ## 路线图
 
 - **抖音账号功能（进行中）**：登录、关注的主播开播、推荐 / 关注短视频流、我的收藏夹 / 喜欢 / 作品（只读）。方案为隐藏窗口运行官方网页，由其自身完成请求签名与扫码登录；`src-tauri/src/douyin.rs` 中的桥接仍是实验代码，界面尚未接入。
-- **Windows 原生引擎**：为 Windows 安装版接入原生 libmpv 播放与画质增强。
 
 ## 许可证
 

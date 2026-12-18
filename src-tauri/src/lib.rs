@@ -2,14 +2,14 @@
 //! LiveHub Tauri 2 外壳。
 //!
 //! 单进程：本地服务（Web UI + 代理）与 libmpv 原生播放都在这里运行，
-//! 不再需要 Node 运行时。桌面 Linux 把 GLArea 垫在透明 WebView 之下实现
-//! 单窗口原生播放；其他平台（含 Android）使用网页播放。
+//! 不再需要 Node 运行时。桌面端把 libmpv 画面垫在透明 WebView 之下实现单窗口原生播放：
+//! Linux 用 GtkGLArea，Windows / macOS 用原生子视图；Android 使用 Media3 / 网页播放。
 
 #[cfg(desktop)]
 mod douyin;
 mod server;
 mod sync;
-#[cfg(all(target_os = "linux", desktop))]
+#[cfg(desktop)]
 mod native;
 #[cfg(desktop)]
 mod window;
@@ -18,7 +18,7 @@ use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 
 /// 与 Node 版保持一致的首选端口；被占用时自动换成空闲端口。
 const WEB_PORT: u16 = 8095;
-#[cfg(all(target_os = "linux", desktop))]
+#[cfg(desktop)]
 const NATIVE_PORT: u16 = 8788;
 
 /// 启动参数里的页面深链，例如 `livehub '#/watch?platform=huya&room=333003'`。
@@ -61,7 +61,7 @@ pub fn run() {
             };
             tauri::async_runtime::spawn(server::serve(web, router));
             #[allow(unused_mut)]
-            // 非 Linux 桌面没有内嵌原生引擎：告知页面只用网页播放（native=0）
+            // 没有内嵌原生引擎的平台（Android）：告知页面只用网页播放（native=0）
             let mut ui_url = format!("http://127.0.0.1:{web_port}/?native=0");
             // 桌面外壳：页面据此提供小窗（缩小主窗口并置顶）
             if cfg!(desktop) {
@@ -72,19 +72,24 @@ pub fn run() {
                 ui_url.push_str("&mode=tv");
             }
 
-            #[cfg(all(target_os = "linux", desktop))]
+            #[cfg(desktop)]
             let session = {
                 let session = native::create_session();
                 let listener = tauri::async_runtime::block_on(server::bind(NATIVE_PORT))?;
                 let core_port = listener.local_addr()?.port();
-                let router = native::router(session.clone());
+                // Linux 经 WebKit 消息通道上报舞台；Windows / macOS 经 HTTP /embed（bridge=http）
+                #[cfg(target_os = "linux")]
+                let (embed, bridge) = (None, "");
+                #[cfg(not(target_os = "linux"))]
+                let (embed, bridge) = (Some(native::embed_handler(app.handle().clone())), "&bridge=http");
+                let router = native::router(session.clone(), embed);
                 tauri::async_runtime::spawn(async move {
                     if let Err(err) = axum::serve(listener, router).await {
                         eprintln!("[livehub] 原生播放接口异常退出：{err}");
                     }
                 });
                 ui_url = format!(
-                    "http://127.0.0.1:{web_port}/?embed=1&app=desktop&core=http://127.0.0.1:{core_port}{}",
+                    "http://127.0.0.1:{web_port}/?embed=1{bridge}&app=desktop&core=http://127.0.0.1:{core_port}{}",
                     if cfg!(feature = "tv") { "&mode=tv" } else { "" }
                 );
                 *session.ui_url.lock().unwrap() = ui_url.clone();
@@ -109,7 +114,13 @@ pub fn run() {
                 .inner_size(1280.0, 800.0)
                 .min_inner_size(window::NORMAL_MIN.0, window::NORMAL_MIN.1);
             // 透明窗口需在 realize 前设置 RGBA visual，原生画面才能从 WebView 的透明舞台透出
-            #[cfg(all(target_os = "linux", desktop))]
+            #[cfg(target_os = "linux")]
+            let builder = builder.transparent(true);
+            // Windows：窗口层不透明，只让 WebView2 背景透明，子窗口从页面挖出的舞台处露出
+            #[cfg(target_os = "windows")]
+            let builder = builder.background_color(native::window_color(native::DEFAULT_BG));
+            // macOS：关闭 WKWebView 背景绘制（私有 API，需 macos-private-api）
+            #[cfg(target_os = "macos")]
             let builder = builder.transparent(true);
             let window = builder.build()?;
 
@@ -126,7 +137,13 @@ pub fn run() {
                     webview.load_uri(&url);
                 })?;
             }
-            #[cfg(not(all(target_os = "linux", desktop)))]
+            #[cfg(any(target_os = "windows", target_os = "macos"))]
+            {
+                native::attach_hosted(&window, session.clone(), verbose)?;
+                #[cfg(target_os = "macos")]
+                let _ = window.set_background_color(Some(native::window_color(native::DEFAULT_BG)));
+            }
+            #[cfg(not(desktop))]
             let _ = (verbose, window);
             Ok(())
         })
@@ -135,8 +152,10 @@ pub fn run() {
 
     app.run(|_handle, event| {
         if let tauri::RunEvent::Exit = event {
-            #[cfg(all(target_os = "linux", desktop))]
+            #[cfg(target_os = "linux")]
             native::shutdown_embedded();
+            #[cfg(any(target_os = "windows", target_os = "macos"))]
+            native::shutdown_hosted();
         }
     });
 }

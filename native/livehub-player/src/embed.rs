@@ -15,6 +15,7 @@ use webkit2gtk::{SettingsExt, UserContentManagerExt, WebViewExt};
 
 use crate::cli::CliOptions;
 use crate::control;
+use crate::stage::{parse_stage_rect, StageRect};
 use crate::mpv_ffi::{
     MpvCore, MpvGetProcAddress, MpvRenderContext, MPV_RENDER_UPDATE_FRAME,
 };
@@ -186,52 +187,6 @@ unsafe extern "C" fn mpv_update_callback(ctx: *mut c_void) {
     if let Ok(sender) = sender.lock() {
         let _ = sender.try_send(());
     }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct StageRect {
-    x: i32,
-    y: i32,
-    width: i32,
-    height: i32,
-    visible: bool,
-}
-
-impl Default for StageRect {
-    fn default() -> Self {
-        Self {
-            x: 0,
-            y: 0,
-            width: 1,
-            height: 1,
-            visible: false,
-        }
-    }
-}
-
-fn parse_stage_rect(text: &str) -> Option<StageRect> {
-    let value: serde_json::Value = serde_json::from_str(text).ok()?;
-    if value.get("type").and_then(|v| v.as_str()) != Some("stage-rect") {
-        return None;
-    }
-    let x = value.get("x")?.as_f64()?;
-    let y = value.get("y")?.as_f64()?;
-    let width = value.get("width")?.as_f64()?;
-    let height = value.get("height")?.as_f64()?;
-    if !x.is_finite() || !y.is_finite() || !width.is_finite() || !height.is_finite() {
-        return None;
-    }
-    let visible = value
-        .get("visible")
-        .and_then(|v| v.as_bool())
-        .unwrap_or(false);
-    Some(StageRect {
-        x: x.round().clamp(-32768.0, 32768.0) as i32,
-        y: y.round().clamp(-32768.0, 32768.0) as i32,
-        width: width.round().clamp(1.0, 16384.0) as i32,
-        height: height.round().clamp(1.0, 16384.0) as i32,
-        visible,
-    })
 }
 
 fn apply_stage_rect(
@@ -871,32 +826,6 @@ pub fn run_embed(
         return Err(err);
     }
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn parses_stage_rect_messages_and_ignores_other_messages() {
-        let rect = parse_stage_rect(
-            r#"{"type":"stage-rect","x":12.4,"y":54.6,"width":800,"height":450,"visible":true}"#,
-        )
-        .expect("stage rect");
-        assert_eq!(
-            rect,
-            StageRect {
-                x: 12,
-                y: 55,
-                width: 800,
-                height: 450,
-                visible: true,
-            }
-        );
-        assert!(parse_stage_rect(r#"{"type":"ping"}"#).is_none());
-        assert!(parse_stage_rect("not-json").is_none());
-    }
-
 }
 
 /// 与 css/app.css 中 --bg 保持一致的默认窗口底色（页面未传 bg 时使用）

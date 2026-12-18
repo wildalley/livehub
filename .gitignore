@@ -19,3 +19,6 @@ tools/shaders/*.glsl
 Thumbs.db
 .vscode/
 .idea/
+
+# libmpv binaries copied in for Tauri bundling (CI: windows DLL)
+src-tauri/libmpv/

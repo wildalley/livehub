@@ -103,6 +103,7 @@
     native: {
       enabled: false,
       embedded: false,
+      embedBridge: '',
       active: false,
       nativeDanmu: false,
       backend: 'libmpv-native',
@@ -2493,12 +2494,35 @@
     return state.native.backend === 'mpv' ? 'mpv' : 'libmpv';
   }
 
+  /* 内嵌壳消息：Linux 走 WebKit 消息通道；Windows / macOS（bridge=http）发到原生接口 /embed。
+     HTTP 请求可能乱序到达，带上单调递增的 seq，宿主丢弃旧消息 */
+  var embedSeq = 0;
   function postEmbed(payload) {
     try {
       if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.livehub) {
         window.webkit.messageHandlers.livehub.postMessage(JSON.stringify(payload));
+        return;
+      }
+      if (state.native.embedBridge === 'http' && state.native.baseUrl) {
+        embedSeq = Math.max(embedSeq + 1, Date.now() * 1000);
+        var body = Object.assign({ seq: embedSeq }, payload);
+        fetch(state.native.baseUrl + '/embed', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+          keepalive: true
+        }).catch(function () {});
       }
     } catch (e) {}
+  }
+
+  function embedShellName(detail) {
+    var ua = navigator.userAgent || '';
+    var os = /Windows/i.test(ua) ? 'Windows' : (/Mac OS X|Macintosh/i.test(ua) ? 'macOS' : 'Linux');
+    if (!detail) return os + ' 桌面内嵌壳';
+    var stack = os === 'Windows' ? 'WebView2 + 子窗口 OpenGL'
+      : (os === 'macOS' ? 'WKWebView + NSView OpenGL' : 'GTK + WebKit2GTK + GLArea');
+    return os + ' 桌面内嵌壳 (' + stack + ')';
   }
 
   function scheduleStageRect() {
@@ -5088,7 +5112,7 @@
       '### 1. 运行环境',
       '- 时间: `' + new Date().toISOString() + '`',
       '- 界面模式: `' + (state.uiMode || 'desktop') + '` (偏好: `' + (state.uiModePref || 'auto') + '`, 主题: `' + (document.documentElement.getAttribute('data-theme') || 'dark') + '`)',
-      '- 运行形态: `' + (state.native.embedded ? 'Linux 桌面内嵌壳 (GTK + WebKit2GTK + GLArea)' : '浏览器 Web 模式') + '`',
+      '- 运行形态: `' + (state.native.embedded ? embedShellName(true) : '浏览器 Web 模式') + '`',
       '- 视口 / 屏幕: `' + window.innerWidth + 'x' + window.innerHeight + '` / `' + (screen ? (screen.width + 'x' + screen.height) : '-') + '` (DPR `' + (window.devicePixelRatio || 1) + '`)',
       '- User-Agent: `' + redactSensitive(navigator.userAgent || '-') + '`',
       '',
@@ -5175,7 +5199,7 @@
     var preview = $('diagPreview');
     if (!preview) return;
     var summary = [
-      '环境: ' + (state.native.embedded ? 'Linux 桌面内嵌壳' : '浏览器') + ' · ' + (state.uiMode || 'desktop') + ' · ' + window.innerWidth + '×' + window.innerHeight,
+      '环境: ' + (state.native.embedded ? embedShellName(false) : '浏览器') + ' · ' + (state.uiMode || 'desktop') + ' · ' + window.innerWidth + '×' + window.innerHeight,
       '引擎: ' + (state.native.enabled ? (state.native.backend + ' (' + (state.native.online ? '在线' : '离线') + ')') : '网页模式') + ' · 档位 ' + profileLabel(state.native.profile),
       '异常记录: ' + crashes.length + ' 条'
     ];
@@ -6550,6 +6574,10 @@
     var embedParams = new URLSearchParams(window.location.search || '');
     var hasEmbedBridge = !!(window.webkit && window.webkit.messageHandlers &&
       window.webkit.messageHandlers.livehub);
+    if (!hasEmbedBridge && embedParams.get('bridge') === 'http') {
+      state.native.embedBridge = 'http';
+      hasEmbedBridge = true;
+    }
     state.native.embedded = hasEmbedBridge && embedParams.get('embed') === '1';
     if (state.native.embedded) {
       document.documentElement.classList.add('embed-shell');

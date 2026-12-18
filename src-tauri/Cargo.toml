@@ -18,7 +18,8 @@ tv = []
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = [] }
+# macos-private-api：macOS 的 WKWebView 需关闭背景绘制，原生画面才能透出（各平台都开，与 tauri.conf.json 一致）
+tauri = { version = "2", features = ["macos-private-api"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time"] }
@@ -36,9 +37,12 @@ hmac = "0.12"
 sha2 = "0.10"
 getrandom = "0.2"
 
-# 桌面 Linux：进程内内嵌 libmpv（GLArea 位于透明 WebView 之下）
-[target.'cfg(target_os = "linux")'.dependencies]
+# 桌面端：进程内内嵌 libmpv（画面位于透明 WebView 之下）
+[target.'cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))'.dependencies]
 livehub-player = { path = "../native/livehub-player" }
+
+# 桌面 Linux：GtkGLArea 内嵌层
+[target.'cfg(target_os = "linux")'.dependencies]
 gtk = "0.19"
 glib = "0.22"
 webkit2gtk = { version = "3", features = ["v2_40"] }

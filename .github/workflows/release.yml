@@ -10,6 +10,10 @@ on:
         description: "Release tag (e.g. v0.7.0)"
         required: true
         default: "v0.7.0"
+      publish:
+        description: "Publish to GitHub Releases (off: only build, download installers from the run's artifacts)"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -99,7 +103,7 @@ jobs:
           path: dist/*.tar.gz
 
   build-tauri-windows:
-    name: Build Windows x64 Installer (Tauri · NSIS + MSI)
+    name: Build Windows x64 Installer (Tauri · NSIS + MSI · embedded libmpv)
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -107,6 +111,19 @@ jobs:
         with:
           node-version: 22
       - uses: dtolnay/rust-toolchain@stable
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Download libmpv-dev for Windows x64 and generate mpv.lib
+        shell: pwsh
+        run: ./tools/fetch-libmpv-windows.ps1
+      - name: Stage libmpv DLL for the installer
+        shell: pwsh
+        run: |
+          # tauri.windows.conf.json 把 src-tauri/libmpv/libmpv-2.dll 装到 exe 旁边
+          if ($env:MPV_DLL_NAME -ne "libmpv-2.dll") { throw "Unexpected libmpv DLL name: $env:MPV_DLL_NAME" }
+          New-Item -ItemType Directory -Force -Path src-tauri/libmpv | Out-Null
+          Copy-Item "$env:MPV_LIB_DIR/$env:MPV_DLL_NAME" src-tauri/libmpv/libmpv-2.dll -Force
       - name: Build installers
         working-directory: src-tauri
         run: npx --yes @tauri-apps/cli@^2 build --bundles nsis,msi
@@ -126,6 +143,31 @@ jobs:
           path: |
             dist/*.exe
             dist/*.msi
+
+  build-tauri-macos:
+    name: Build macOS arm64 App (Tauri · DMG · embedded libmpv)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install libmpv and dylibbundler via Homebrew
+        run: brew install mpv dylibbundler
+      - name: Build app bundle
+        working-directory: src-tauri
+        run: npx --yes @tauri-apps/cli@^2 build --bundles app
+      - name: Bundle libmpv dylibs, sign ad hoc and build DMG
+        run: |
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          bash tools/bundle-macos-app.sh \
+            src-tauri/target/release/bundle/macos/LiveHub.app \
+            "dist/livehub-$TAG-macos-arm64.dmg"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-tauri-macos-arm64
+          path: dist/*.dmg
 
   build-android:
     name: Build Android APKs (Phone + TV)
@@ -219,43 +261,7 @@ jobs:
           arch: x64
       - name: Download libmpv-dev for Windows x64 and generate mpv.lib
         shell: pwsh
-        run: |
-          $headers = @{ "User-Agent" = "LiveHub-CI" }
-          $releases = Invoke-RestMethod -Uri "https://api.github.com/repos/shinchiro/mpv-winbuild-cmake/releases?per_page=10" -Headers $headers
-          $asset = $null
-          foreach ($rel in $releases) {
-            $asset = $rel.assets | Where-Object { $_.name -match '^mpv-dev-x86_64-\d+.*\.7z$' } | Select-Object -First 1
-            if ($asset) { break }
-          }
-          if (-not $asset) { throw "Could not find mpv-dev-x86_64 .7z asset" }
-          Write-Host "Downloading $($asset.name) from $($asset.browser_download_url)"
-          New-Item -ItemType Directory -Force -Path mpv-dev | Out-Null
-          Invoke-WebRequest -Uri $asset.browser_download_url -OutFile mpv-dev/mpv-dev.7z
-          7z x mpv-dev/mpv-dev.7z -ompv-dev -y | Out-Null
-          $allFiles = Get-ChildItem -Path mpv-dev -Recurse -File
-          Write-Host "Extracted files:"
-          $allFiles | ForEach-Object { Write-Host "  $($_.FullName)" }
-          $dllFile = $allFiles | Where-Object { $_.Name -match 'mpv.*\.dll$' } | Select-Object -First 1
-          if (-not $dllFile) { throw "Missing libmpv DLL in mpv-dev archive" }
-          $libDir = (Resolve-Path mpv-dev).Path
-          $defFile = $allFiles | Where-Object { $_.Extension -eq '.def' } | Select-Object -First 1
-          if ($defFile) {
-            $defPath = $defFile.FullName
-          } else {
-            $defPath = Join-Path $libDir "mpv.def"
-            $exports = & dumpbin.exe /nologo /exports $dllFile.FullName
-            $names = $exports | ForEach-Object {
-              if ($_ -match '^\s*\d+\s+[0-9A-Fa-f]+\s+[0-9A-Fa-f]+\s+(\S+)') { $Matches[1] }
-            }
-            @("LIBRARY $($dllFile.Name)", "EXPORTS") + $names | Set-Content -Path $defPath -Encoding ascii
-          }
-          & lib.exe "/def:$defPath" "/name:$($dllFile.Name)" "/out:$libDir\mpv.lib" "/machine:x64"
-          if ($LASTEXITCODE -ne 0) { throw "lib.exe failed" }
-          if ($dllFile.FullName -ne "$libDir\$($dllFile.Name)") {
-            Copy-Item $dllFile.FullName "$libDir\$($dllFile.Name)" -Force
-          }
-          "MPV_LIB_DIR=$libDir" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-          "MPV_DLL_NAME=$($dllFile.Name)" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+        run: ./tools/fetch-libmpv-windows.ps1
       - name: Build release binary
         shell: pwsh
         env:
@@ -300,7 +306,9 @@ jobs:
 
   publish-release:
     name: Publish GitHub Release
-    needs: [test, build-linux, build-tauri-linux, build-tauri-windows, build-android, build-macos, build-windows, build-portable]
+    needs: [test, build-linux, build-tauri-linux, build-tauri-windows, build-tauri-macos, build-android, build-macos, build-windows, build-portable]
+    # 推送 tag 时发布；手动触发默认只构建，便于先下载产物实测
+    if: github.event_name == 'push' || inputs.publish
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -323,7 +331,8 @@ jobs:
             cat <<'EOF'
 
           ### 包含发布包
-          - **Windows x64 安装包** (`livehub-*-windows-x64-setup.exe` / `.msi`)：双击安装，无需 Node.js（Tauri 版，网页播放；原生 libmpv 版见下方 zip）。
+          - **Windows x64 安装包** (`livehub-*-windows-x64-setup.exe` / `.msi`)：双击安装，无需 Node.js；内置 libmpv，原生画面直接嵌在主窗口里。
+          - **macOS Apple Silicon 安装包** (`livehub-*-macos-arm64.dmg`)：拖入“应用程序”即可，内置 libmpv，无需 Homebrew。未经公证，首次打开请右键 → 打开。
           - **Android 手机** (`livehub-*-android.apk`) / **Android 电视** (`livehub-*-android-tv.apk`)（仅在提供正式签名时发布）。电视版启动即为遥控器布局，并出现在电视桌面。
           - **Linux x86_64 · Tauri 桌面应用** (`livehub-app-*-linux-x64.tar.gz`)：单个 `livehub` 可执行文件，无需 Node.js；需系统 `libmpv` 与 WebKitGTK 4.1，解压后运行 `./livehub`。
           - **Linux x86_64** (`livehub-*-linux-x64.tar.gz`)：内置 `livehub-player`（支持 GTK3 + WebKit2GTK + GLArea 单窗口内嵌壳与 libmpv GPU 弹幕），解压后运行 `./livehub-desktop.sh` 或 `./livehub-web.sh`。

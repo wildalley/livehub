@@ -6,9 +6,12 @@ pub mod control;
 pub mod danmu;
 #[cfg(all(target_os = "linux", feature = "desktop"))]
 pub mod embed;
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+pub mod hosted;
 pub mod mpv_ffi;
 pub mod player;
 pub mod probe;
 pub mod probe_gl;
 pub mod profile;
 pub mod render;
+pub mod stage;
