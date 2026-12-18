@@ -64,10 +64,10 @@ function createHarness() {
   const flvjs = {
     Events: flvEvents,
     isSupported() { return true; },
-    createPlayer(config) {
+    createPlayer(config, options) {
       const handlers = {};
       const instance = {
-        config,
+        config, options,
         attached: null,
         loadCalled: false,
         destroyed: false,
@@ -138,6 +138,8 @@ function createHarness() {
   vm.runInContext(source, sandbox, { filename: 'js/player.js' });
 
   return {
+    PlaybackMonitor: sandbox.PlaybackMonitor,
+    adjacentStreamQuality: sandbox.adjacentStreamQuality,
     LivePlayer: sandbox.LivePlayer,
     flvInstances,
     hlsInstances,
@@ -234,10 +236,10 @@ function createDanmuHarness() {
   };
 }
 
-test('filter canvas stays hidden until filtering is enabled', () => {
+test('filter canvas stays hidden until desktop filters or Android rendering are active', () => {
   const css = fs.readFileSync(path.join(__dirname, '..', 'css', 'app.css'), 'utf8');
   assert.match(css, /\.stage #filterCanvas\s*\{[^}]*display:\s*none/);
-  assert.match(css, /\.stage\.filtering #filterCanvas\s*\{[^}]*display:\s*block/);
+  assert.match(css, /\.stage\.filtering #filterCanvas,\s*\.stage\.mobile-rendering #filterCanvas\s*\{[^}]*display:\s*block/);
   assert.match(css, /\.stage\.filtering video\s*\{[^}]*visibility:\s*hidden/);
 });
 
@@ -573,6 +575,11 @@ test('DanmuEngine uses Canvas 2D sprite blitting when canvas context and rAF are
   rafQueue.shift()(16);
   assert.equal(clearCalls >= 1, true);
   assert.equal(drawCalls, 1);
+  eng.maxFps = 30;
+  rafQueue.shift()(32);
+  assert.equal(drawCalls, 1, 'skip intervening display refreshes');
+  rafQueue.shift()(50);
+  assert.equal(drawCalls, 2);
 
   eng.clear();
   assert.equal(eng._active.length, 0);
@@ -670,3 +677,129 @@ test('DanmuEngine enforces maxOnScreen, reuses lanes and cleans up timers', () =
   }
 });
 
+
+test('Android FLV avoids the incompatible worker and skips WebGL and video frame callbacks', () => {
+  const harness = createHarness();
+  const video = createVideo();
+  video.videoWidth = 2560;
+  video.videoHeight = 1440;
+  let callbacks = 0;
+  video.requestVideoFrameCallback = () => ++callbacks;
+  const player = new harness.LivePlayer(video, { getContext() { assert.fail('unexpected canvas'); } },
+    { disableWebGLFilter: true, fastFlvFailover: true });
+  player.loadStream(makeStream(['https://example.test/live.flv'], []));
+  player.setFilter({ sharpen: 2, vivid: true });
+  video.dispatch('playing');
+  assert.equal(harness.flvInstances[0].options.enableWorker, false);
+  assert.equal(callbacks, 0);
+  assert.match(video.style.filter, /contrast/);
+  player.setFilter({ sharpen: false, vivid: false });
+  assert.equal(video.style.filter, '');
+  player.destroy();
+});
+
+test('adaptive playback ignores startup and isolated spikes, counts displayed frames and recovers slowly', () => {
+  const { PlaybackMonitor } = createHarness();
+  const stats = new PlaybackMonitor();
+  let now = 0, frames = 10000, drops = 481;
+  stats.sample(now, frames, drops);
+  function run(seconds, lost) {
+    const events = [];
+    for (let i = 0; i < seconds; i++) {
+      const event = stats.sample(now += 1000, frames += 60, drops += lost);
+      if (event) events.push(event);
+    }
+    return events;
+  }
+  assert.deepEqual(run(3, 20), []);
+  assert.deepEqual(run(3, 6), []);
+  assert.equal(stats.fps, 54);
+  assert.equal(stats.dropRate, 0.1);
+  assert.deepEqual(run(3, 0), []);
+  assert.deepEqual(run(6, 6), ['down']);
+  assert.deepEqual(run(89, 0), []);
+  assert.deepEqual(run(1, 0), ['up']);
+  assert.deepEqual(run(3, 12), ['down']);
+});
+
+test('counter resets and time spent in background invalidate the previous drop window', () => {
+  const { PlaybackMonitor } = createHarness();
+  const stats = new PlaybackMonitor();
+  for (let n = 0; n <= 6; n++) assert.equal(stats.sample(n * 1000, 60 * n, 5 * n), undefined);
+  assert.equal(stats.sample(40000, 2400, 900), undefined);
+  assert.equal(stats.dropRate, null);
+  assert.equal(stats.sample(41000, 60, 0), undefined);
+  assert.equal(stats.fps, 0);
+  assert.equal(stats.sample(42000, 120, 0), undefined);
+  assert.equal(stats.fps, 60);
+  stats.reset();
+  assert.equal(stats.last, null);
+});
+
+test('stream quality steps follow Bilibili QN or platform order, including zero and named tiers', () => {
+  const { adjacentStreamQuality } = createHarness();
+  for (const [platform, values, top, lower] of [
+    ['bilibili', ['80', '400', '10000'], '10000', '400'],
+    ['huya', ['0', '8000', '4000'], '0', '8000'],
+    ['douyu', ['0', '4', '2'], '0', '4'],
+    ['douyin', ['ORIGIN', 'HD1', 'SD1'], 'ORIGIN', 'HD1']
+  ]) {
+    const stream = { platform, selectedQuality: top, qualities: values.map(value => ({ value })) };
+    assert.equal(adjacentStreamQuality(stream, 'up'), null);
+    assert.equal(adjacentStreamQuality(stream, 'down').value, lower);
+    stream.selectedQuality = lower;
+    assert.equal(adjacentStreamQuality(stream, 'up').value, top);
+    stream.selectedQuality = 'unknown';
+    assert.equal(adjacentStreamQuality(stream, 'down'), null);
+  }
+});
+
+test('Android skips a slow FLV start after six seconds only when a backup exists', () => {
+  const harness = createHarness();
+  const video = createVideo();
+  video.readyState = 0;
+  const errors = [];
+  const player = new harness.LivePlayer(video, null, { fastFlvFailover: true, onError: e => errors.push(e) });
+  player.loadStream(makeStream(['https://a.test/live.flv', 'https://b.test/live.flv'], []));
+  function tick(ms) {
+    player._attemptStartedAt = Date.now() - ms;
+    [...harness.intervals.values()][0].fn();
+  }
+  tick(4000);
+  assert.equal(harness.flvInstances.length, 1);
+  tick(6000);
+  assert.equal(harness.flvInstances.length, 2);
+  tick(6000);
+  assert.equal(errors.length, 0);
+  tick(16000);
+  assert.equal(errors.length, 1);
+  player.destroy();
+});
+
+test('Android half screen admits four lanes in portrait and signals a busy queue for retry', () => {
+  const h = createDanmuHarness();
+  const engine = new h.DanmuEngine(h.layer, { mobile: true, showUser: false, dropWhenBusy: true });
+  engine.area = 0.5;
+  const push = () => engine.push({ text: '测试' }, { width: 360, height: 200 });
+  try {
+    for (let i = 0; i < 4; i++) assert.equal(push(), true);
+    assert.equal(push(), false);
+    engine._lanes[0].until = 0;
+    assert.equal(push(), true);
+  } finally { engine.clear(); }
+});
+
+test('native preparation leaves both web decoders idle until fallback selects a line', () => {
+  for (const kind of ['flv', 'hls']) {
+    const h = createHarness();
+    const { player, lines } = makePlayer(h, createVideo());
+    player.prepareStream(makeStream(['one.flv', 'two.flv'], ['one.m3u8', 'two.m3u8']));
+    assert.equal(h.flvInstances.length + h.hlsInstances.length, 0);
+    assert.equal(lines.length, 0);
+    assert.equal(player.playLine(kind, 1), true);
+    assert.equal(h[kind + 'Instances'].length, 1);
+    assert.equal(lines[0].kind, kind);
+    assert.equal(lines[0].index, 1);
+    player.destroy();
+  }
+});

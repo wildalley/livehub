@@ -154,6 +154,68 @@ function createWebGLFilterRenderer(canvas, onLost) {
   }
 }
 
+/* 用连续有效播放区间判断负载。切线路、暂停、后台和计数器重置都不能算作丢帧。 */
+function PlaybackMonitor() {
+  this.reset();
+}
+
+PlaybackMonitor.prototype.reset = function () {
+  this.last = null;
+  this.fps = 0;
+  this.dropRate = null;
+  this.warmup = true;
+  this.bad = false;
+  this.stable = 0;
+  this.elapsed = this.frames = this.drops = 0;
+};
+
+PlaybackMonitor.prototype.sample = function (now, total, dropped) {
+  var prev = this.last;
+  var ms = prev ? now - prev.now : 0;
+  if (prev && ms >= 0 && ms < 500) return;
+  var frames = prev && total - prev.total;
+  var drops = prev && dropped - prev.dropped;
+  if (!prev || ms <= 0 || ms > 2500 || frames <= 0 || drops < 0 || drops > frames) {
+    this.reset();
+    this.last = { now: now, total: total, dropped: dropped };
+    return;
+  }
+  this.last = { now: now, total: total, dropped: dropped };
+  this.fps = (frames - drops) * 1000 / ms;
+  this.elapsed += ms;
+  this.frames += frames;
+  this.drops += drops;
+  if (this.elapsed < 2900) return;
+  var rate = this.drops / this.frames;
+  var duration = this.elapsed;
+  this.dropRate = rate;
+  this.elapsed = this.frames = this.drops = 0;
+  if (this.warmup) {
+    this.warmup = false;
+    return;
+  }
+  this.stable = rate < 0.005 ? this.stable + duration : 0;
+  var overload = rate >= 0.18 || (rate >= 0.05 && this.bad);
+  this.bad = rate >= 0.05;
+  if (overload) {
+    this.bad = false;
+    return 'down';
+  }
+  if (this.stable >= 90000) {
+    this.stable = 0;
+    return 'up';
+  }
+};
+
+function adjacentStreamQuality(stream, direction) {
+  // 斗鱼 rate 是档位 ID，虎牙的 0 表示原画。仅 B 站按 QN 排序。
+  var levels = (stream.qualities || []).slice();
+  if (stream.platform === 'bilibili') levels.sort(function (a, b) { return Number(b.value) - Number(a.value); });
+  var index = levels.findIndex(function (q) { return String(q.value) === String(stream.selectedQuality); });
+  if (index < 0) return null;
+  return levels[index + (direction === 'down' ? 1 : -1)] || null;
+}
+
 /* ---------------- 播放器封装 ---------------- */
 function LivePlayer(videoEl, canvasEl, opts) {
   this.video = videoEl;
@@ -196,7 +258,7 @@ function LivePlayer(videoEl, canvasEl, opts) {
   this._videoHandlers = null;
 }
 
-LivePlayer.prototype.loadStream = function (stream) {
+LivePlayer.prototype.prepareStream = function (stream) {
   this.destroy();
   this.currentStream = stream || {};
 
@@ -206,7 +268,10 @@ LivePlayer.prototype.loadStream = function (stream) {
   this._flvIndex = 0;
   this._hlsIndex = 0;
   this._tried = {};
+};
 
+LivePlayer.prototype.loadStream = function (stream) {
+  this.prepareStream(stream);
   // 默认 FLV（低延迟）；平台可通过 prefer: 'hls' 指定 HLS 优先
   var preferHls = this.currentStream && this.currentStream.prefer === 'hls';
   if (preferHls && this._hlsCandidates.length) {
@@ -348,6 +413,8 @@ LivePlayer.prototype._startFlvAt = function (index, auto) {
       isLive: true,
       url: url
     }, {
+      // Android WebView 中 flv.js Worker 可能一直没有首帧；HLS 仍使用 Worker。
+      enableWorker: false,
       enableStashBuffer: true,
       stashInitialSize: 128 * 1024,
       autoCleanupSourceBuffer: true,
@@ -565,7 +632,8 @@ LivePlayer.prototype._startWatchdog = function (gen) {
     }
     var video = self.video;
     if (!self._madeProgress) {
-      if (now - self._attemptStartedAt > 15000 && (!video.readyState || video.readyState < 2)) {
+      var timeout = self.opts.fastFlvFailover && self._activeKind === 'flv' && self._findNextCandidate() ? 5500 : 15000;
+      if (now - self._attemptStartedAt > timeout && (!video.readyState || video.readyState < 2)) {
         self._failAttempt('线路长时间无画面', gen);
       }
       return;
@@ -808,6 +876,7 @@ function DanmuEngine(layerEl, opts) {
   this.fontSize = isFinite(size) && size > 0 ? size : 24;
   this.running = true;
   this.showUser = !opts || opts.showUser !== false;
+  this.maxFps = opts && opts.maxFps;
   this.dropWhenBusy = !!(opts && opts.dropWhenBusy);
   this.area = 1;
   this._speed = 1;
@@ -825,7 +894,8 @@ function DanmuEngine(layerEl, opts) {
   this._canvasArea = 1;
   this._spritePool = [];
   this._useCanvas = false;
-  this._initCanvas();
+  this.mobile = !!(opts && opts.mobile);
+  if (!this.mobile) this._initCanvas();
 }
 
 DanmuEngine.prototype._initCanvas = function () {
@@ -972,6 +1042,10 @@ DanmuEngine.prototype._startLoop = function () {
       return;
     }
     var nowTs = typeof ts === 'number' && isFinite(ts) ? ts : self._nowMs();
+    if (self.maxFps && self._lastFrameTs && nowTs - self._lastFrameTs < 1000 / self.maxFps - 1) {
+      self._rafId = window.requestAnimationFrame(step);
+      return;
+    }
     self._lastFrameTs = nowTs;
     var ctx = self._ctx;
     var dpr = self._canvasDpr || 1;
@@ -1102,13 +1176,14 @@ DanmuEngine.prototype.push = function (msg, viewport) {
   if (!this.layer || typeof document === 'undefined' || !document.createElement) return;
   var self = this;
   var now = Date.now();
-  var laneH = Math.ceil(this.fontSize * 1.38) + 4;
   var layerW = (viewport && viewport.width ? viewport.width : this.layer.clientWidth) || 640;
+  var size = this.mobile ? Math.max(12, Math.round(this.fontSize * (layerW < 550 ? 0.65 : 0.85))) : this.fontSize;
+  var laneH = this.mobile ? Math.ceil(size * 1.25) + 3 : Math.ceil(size * 1.38) + 4;
   var layerH = (viewport && viewport.height ? viewport.height : this.layer.clientHeight) || laneH * 6;
   var laneCount = Math.max(1, Math.floor(layerH * this.area / laneH));
   var lane = this._pickLane(now, laneCount);
   if (this.dropWhenBusy && (this._active.length >= this.maxOnScreen ||
-      (this._lanes[lane] && this._lanes[lane].until > now))) return;
+      (this._lanes[lane] && this._lanes[lane].until > now))) return false;
   while (this._active.length >= this.maxOnScreen) this._removeEntry(this._active[0]);
 
   var color = danmuColorToCss(msg.color);
@@ -1142,13 +1217,13 @@ DanmuEngine.prototype.push = function (msg, viewport) {
       this._lanes[lane] = canvasEntry;
       this._active.push(canvasEntry);
       this._startLoop();
-      return;
+      return true;
     }
   }
 
   var el = document.createElement('div');
   el.className = 'dm';
-  el.style.fontSize = this.fontSize + 'px';
+  el.style.fontSize = size + 'px';
   if (color) el.style.color = color;
 
   if (userText) {
@@ -1162,7 +1237,7 @@ DanmuEngine.prototype.push = function (msg, viewport) {
   el.appendChild(t);
 
   var fullText = userText ? userText + '：' + text : text;
-  var elW = Math.max(40, fullText.length * this.fontSize);
+  var elW = Math.max(40, fullText.length * size);
   if (typeof el.animate === 'function') {
     if (!this._measure) {
       var probe = document.createElement('canvas');
@@ -1171,7 +1246,7 @@ DanmuEngine.prototype.push = function (msg, viewport) {
       }
     }
     if (this._measure) {
-      var fontSpec = '600 ' + this.fontSize + 'px ' + fontFamily;
+      var fontSpec = '600 ' + size + 'px ' + fontFamily;
       if (this._measureFont !== fontSpec) {
         this._measure.font = fontSpec;
         this._measureFont = fontSpec;
@@ -1185,7 +1260,7 @@ DanmuEngine.prototype.push = function (msg, viewport) {
   var endX = -Math.ceil(elW) - 24;
   var startTransform = 'translate3d(' + startX + 'px, ' + y + 'px, 0)';
   var endTransform = 'translate3d(' + endX + 'px, ' + y + 'px, 0)';
-  var pixelsPerSecond = Math.max(150, layerW / 5.5) * this.speed;
+  var pixelsPerSecond = Math.max(this.mobile ? 96 : 150, layerW / 5.5) * this.speed;
   var duration = Math.round((startX - endX) / pixelsPerSecond * 1000);
 
   el.style.transform = startTransform;
@@ -1194,7 +1269,7 @@ DanmuEngine.prototype.push = function (msg, viewport) {
   var entry = {
     node: el,
     lane: lane,
-    until: now + (elW + 32) / pixelsPerSecond * 1000,
+    until: now + (elW + (this.mobile ? 16 : 32)) / pixelsPerSecond * 1000,
     timer: null,
     anim: null,
     removed: false
@@ -1225,4 +1300,5 @@ DanmuEngine.prototype.push = function (msg, viewport) {
   }
 
   entry.timer = setTimeout(function () { self._removeEntry(entry); }, duration + 350);
+  return true;
 };
