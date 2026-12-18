@@ -8,6 +8,7 @@ import android.view.TextureView
 import android.view.ViewGroup
 import android.webkit.WebView
 import android.widget.FrameLayout
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -84,10 +85,28 @@ class AndroidPlayback(private val web: WebView) {
     }
   }
 
+  /** 是否有原生播放会话（后台播放据此决定是否保活）。 */
+  val active: Boolean get() = player != null
+
+  /** 播放器被释放时回调（后台播放中出错时用于收起通知）。 */
+  var onStopped: (() -> Unit)? = null
+
+  /** 后台播放：只保留音频，关闭视频解码和画质增强；回到前台后恢复。 */
+  fun setBackground(on: Boolean) {
+    val p = player ?: return
+    if (on) restoreDirect()
+    p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
+      .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, on)
+      .build()
+    p.setWakeMode(if (on) C.WAKE_MODE_NETWORK else C.WAKE_MODE_NONE)
+    if (!on && visible) applyLevels()
+  }
+
   fun stop() {
     web.removeCallbacks(tick)
     val p = player
     player = null
+    if (p != null) onStopped?.invoke()
     p?.release()
     releaseRenderer()
     direct = null
