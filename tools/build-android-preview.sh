@@ -9,7 +9,7 @@ fi
 export ORG_GRADLE_PROJECT_livehubPreview=true
 export CARGO_PROFILE_RELEASE_OPT_LEVEL=s
 export CARGO_PROFILE_RELEASE_LTO=fat
-version=${LIVEHUB_PREVIEW_VERSION:-0.7.0}
+version=${LIVEHUB_PREVIEW_VERSION:-0.8.0}
 if [[ ! $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
   echo "版本号应为 x.y.z" >&2
   exit 1

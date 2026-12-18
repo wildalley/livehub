@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag (e.g. v0.7.0)"
+        description: "Release tag (e.g. v0.8.0)"
         required: true
-        default: "v0.7.0"
+        default: "v0.8.0"
       publish:
         description: "Publish to GitHub Releases (off: only build, download installers from the run's artifacts)"
         type: boolean
@@ -374,7 +374,7 @@ jobs:
           - **macOS Apple Silicon** (`livehub-*-macos-arm64.tar.gz`)：内置 `livehub-player`（需先安装 `brew install mpv`），运行 `./LiveHub.command`。
           - **通用 Web / Android (Termux)** (`livehub-*-web-portable.zip` / `.tar.gz`)：零编译便携版，支持 Android / 平板 / TV 与任意支持 Node.js 18+ 的系统。
 
-          > 首次启用超分 / Anime4K 画质增强时，请在解压目录执行 `npm run shaders` 下载着色器文件。
+          > 超分 / Anime4K 着色器：桌面应用在 设置 → 播放 → 画质增强文件 中一键下载；zip / tar.gz 便携包请在解压目录执行 `npm run shaders`。
           EOF
           )
           if gh release view "$TAG" >/dev/null 2>&1; then

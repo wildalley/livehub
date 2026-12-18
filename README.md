@@ -2,7 +2,7 @@
 
 支持 **B 站、斗鱼、虎牙和抖音** 的跨平台直播播放器，提供选台、搜索、多线路回退与实时弹幕。Android 默认使用 Media3 与 OpenGL ES 3，Linux、Windows、macOS 桌面版把 libmpv 画面内嵌在主窗口里，浏览器使用网页播放。
 
-[查看 v0.6.0 更新记录](CHANGELOG.md) · [Android 播放与画质](#android-播放与画质) · [弹幕与付费留言](#弹幕与付费留言)
+[查看 v0.8.0 更新记录](CHANGELOG.md) · [Android 播放与画质](#android-播放与画质) · [弹幕与付费留言](#弹幕与付费留言)
 
 > GitHub 仓库：https://github.com/wildalley/livehub
 

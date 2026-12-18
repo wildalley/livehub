@@ -1,6 +1,6 @@
 [package]
 name = "livehub"
-version = "0.7.0"
+version = "0.8.0"
 description = "LiveHub：多平台直播聚合（Tauri 2 外壳 + 内置 libmpv 原生播放）"
 license = "MIT"
 edition = "2021"
