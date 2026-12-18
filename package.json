@@ -1,6 +1,6 @@
 {
   "name": "livehub",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "跨平台聚合直播播放器：内置 libmpv 原生画质核心（超分/补帧/GPU弹幕）+ 多平台响应式 Web 选台",
   "license": "MIT",
   "homepage": "https://github.com/wildalley/livehub#readme",
