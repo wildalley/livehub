@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag (e.g. v0.5.0)"
+        description: "Release tag (e.g. v0.6.0)"
         required: true
-        default: "v0.5.0"
+        default: "v0.6.0"
 
 permissions:
   contents: write
@@ -318,12 +318,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="${{ github.event.inputs.tag || github.ref_name }}"
-          NOTES=$(cat <<'EOF'
-          ## LiveHub Release
+          NOTES=$(
+            awk -v tag="$TAG" '/^## / {show = ($2 == tag)} show' CHANGELOG.md
+            cat <<'EOF'
 
           ### 包含发布包
           - **Windows x64 安装包** (`livehub-*-windows-x64-setup.exe` / `.msi`)：双击安装，无需 Node.js（Tauri 版，网页播放；原生 libmpv 版见下方 zip）。
-          - **Android 手机** (`livehub-*-android.apk`) / **Android 电视** (`livehub-*-android-tv.apk`)：直接安装；电视版启动即为遥控器布局，并出现在电视桌面。
+          - **Android 手机** (`livehub-*-android.apk`) / **Android 电视** (`livehub-*-android-tv.apk`)（仅在提供正式签名时发布）。电视版启动即为遥控器布局，并出现在电视桌面。
           - **Linux x86_64 · Tauri 桌面应用** (`livehub-app-*-linux-x64.tar.gz`)：单个 `livehub` 可执行文件，无需 Node.js；需系统 `libmpv` 与 WebKitGTK 4.1，解压后运行 `./livehub`。
           - **Linux x86_64** (`livehub-*-linux-x64.tar.gz`)：内置 `livehub-player`（支持 GTK3 + WebKit2GTK + GLArea 单窗口内嵌壳与 libmpv GPU 弹幕），解压后运行 `./livehub-desktop.sh` 或 `./livehub-web.sh`。
           - **Windows x86_64** (`livehub-*-windows-x64.zip`)：内置 `livehub-player.exe` 与 `libmpv-2.dll`，双击 `LiveHub.bat` 即可启动。
