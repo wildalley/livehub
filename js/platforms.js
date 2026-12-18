@@ -679,8 +679,9 @@ function biliExtractPlayInfo(payload, roomId, requestedQuality) {
     }
     return null;
   }
-  var selectedQn = findOfferedQn(requested);
-  if (selectedQn == null) selectedQn = findOfferedQn(currentQn);
+  // 接口可能因权限或房间限制返回不同于请求档位的实际流。
+  var selectedQn = findOfferedQn(currentQn);
+  if (selectedQn == null) selectedQn = findOfferedQn(requested);
   if (selectedQn == null && qualities.length) selectedQn = parseInt(qualities[0].value, 10);
   if (!isFinite(selectedQn)) {
     selectedQn = isFinite(currentQn) && currentQn > 0 ? currentQn : (requested > 0 ? requested : 80);
@@ -865,7 +866,11 @@ var BiliAdapter = {
       '&protocol=0,1&format=0,1,2&codec=0,1&qn=' + qn +
       '&platform=web&ptype=8';
     var apiUrl = proxied(rawUrl, 'https://live.bilibili.com/');
-    return getBiliGuestIdentity().then(function () {
+    var identity = getBiliGuestIdentity();
+    if (typeof window !== 'undefined' && window.LiveHubFullscreen) {
+      identity = Promise.race([identity, new Promise(function (resolve) { setTimeout(resolve, 180); })]);
+    }
+    return identity.then(function () {
       var headers = biliCookieHeaders(rawUrl, 'https://live.bilibili.com/');
       return fetch(apiUrl, { cache: 'no-store', headers: headers });
     })
@@ -1063,7 +1068,39 @@ function biliDecodePackets(value) {
   return { packets: packets, remaining: bytes.slice(offset) };
 }
 
+// 仅使用平台明确给出的金额。礼物数量、免费道具和广播均不换算人民币。
+function specialChat(kind, user, text, eventId, price) {
+  if (typeof text !== 'string' || !text.trim()) return null;
+  return { special: kind, user: String(user || '').slice(0, 64),
+    text: text.trim().slice(0, 500), eventId: String(eventId === '0' ? '' : eventId || '').slice(0, 100),
+    price: price || '' };
+}
+
+function giftText(name, count) {
+  var n = Number(count);
+  return '送出' + String(name || '礼物').slice(0, 48) +
+    (Number.isSafeInteger(n) && n > 0 ? ' × ' + n : '');
+}
+
 function biliParseDanmuJson(obj) {
+  if (obj && (obj.cmd === 'SUPER_CHAT_MESSAGE' || obj.cmd === 'SUPER_CHAT_MESSAGE_JPN')) {
+    var sc = obj.data || {};
+    var message = specialChat('paid', sc.user_info && sc.user_info.uname, sc.message, sc.id_str || sc.id,
+      Number.isFinite(+sc.price) && +sc.price > 0 ? '¥' + Number(sc.price) : '');
+    if (!message) return null;
+    // B 站时间戳和持续时长均以秒为单位，重连时保留原截止时间。
+    var end = Number(sc.end_time), start = Number(sc.start_time), seconds = Number(sc.time);
+    if (Number.isFinite(end) && end > 0) message.expiresAt = end * 1000;
+    else if (Number.isFinite(seconds) && seconds > 0) {
+      message.expiresAt = (Number.isFinite(start) && start > 0 ? start * 1000 : Date.now()) + seconds * 1000;
+    }
+    return message;
+  }
+  if (obj && obj.cmd === 'SEND_GIFT') {
+    var gift = obj.data || {};
+    if (!gift.uname || !gift.giftName) return null;
+    return specialChat('gift', gift.uname, giftText(gift.giftName, gift.num), gift.tid);
+  }
   if (!obj || typeof obj.cmd !== 'string' || obj.cmd.indexOf('DANMU_MSG') !== 0) return null;
   var info = obj.info;
   if (!Array.isArray(info) || info.length < 2) return null;
@@ -1859,6 +1896,13 @@ function douyuDecodeFrames(value) {
 function douyuParseDanmu(value) {
   var text = typeof value === 'string' ? value : huyaUtf8Decode(value);
   var data = douyuParseStt(text);
+  if (data.type === 'ssd') return specialChat('super', data.nn || data.sn, data.content, data.sdid);
+  if (data.type === 'spbc' && data.sn && data.gn) {
+    return specialChat('gift', data.sn, giftText(data.gn, data.gc), data.cid);
+  }
+  if (data.type === 'dgb' && data.nn && data.gfid) {
+    return specialChat('gift', data.nn, giftText(data.gfn || data.giftname, data.gfcnt), data.cid);
+  }
   if (data.type !== 'chatmsg') return null;
   var content = data.txt == null ? '' : String(data.txt);
   if (!content) return null;
@@ -1901,9 +1945,13 @@ DouyuDanmuClient.prototype._emitDanmu = function (msg) {
 DouyuDanmuClient.prototype.start = function () {
   var self = this;
   if (this.closed) return;
-  this._emitStatus('connecting');
+  if (!this.retries) this._emitStatus('connecting');
   try {
-    this.ws = new WebSocket(wsProxied('wss://danmuproxy.douyu.com:8506/'));
+    var target = 'wss://danmuproxy.douyu.com:' + (this.retries % 2 ? '8504' : '8506') + '/';
+    var relay = wsProxied(target);
+    var direct = typeof window !== 'undefined' && window.LiveHubFullscreen && this.retries % 4 < 2 &&
+      /^wss?:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/ws\?/.test(relay);
+    this.ws = new WebSocket(direct ? target : relay);
   } catch (e) { this._scheduleReconnect(); return; }
   this.ws.binaryType = 'arraybuffer';
 
@@ -1911,14 +1959,11 @@ DouyuDanmuClient.prototype.start = function () {
     self.connectTimer = null;
     try { self.ws && self.ws.close(); } catch (e) {}
     self._scheduleReconnect();
-  }, 10000);
+  }, 4500);
 
   this.ws.onopen = function () {
-    clearTimeout(self.connectTimer);
-    self.connectTimer = null;
-    self.retries = 0;
     self.pending = new Uint8Array(0);
-    self._emitStatus('connected');
+    self.confirmed = false;
     var rid = String(self.roomId).replace(/\D/g, '') || String(self.roomId);
     self._sendText('type@=loginreq/roomid@=' + rid + '/');
     self._sendText('type@=joingroup/rid@=' + rid + '/gid@=-9999/');
@@ -1939,7 +1984,6 @@ DouyuDanmuClient.prototype.start = function () {
     }
     self._handleBytes(huyaToBytes(data));
   };
-  this.ws.onerror = function () { self._emitStatus('error'); };
   this.ws.onclose = function () {
     clearTimeout(self.connectTimer);
     self.connectTimer = null;
@@ -1964,6 +2008,13 @@ DouyuDanmuClient.prototype._handleBytes = function (bytes) {
   this.pending = decoded.remaining;
   var self = this;
   decoded.frames.forEach(function (frame) {
+    if (!self.confirmed && /^type@=(loginres|chatmsg)\//.test(huyaUtf8Decode(frame.body))) {
+      self.confirmed = true;
+      clearTimeout(self.connectTimer);
+      self.connectTimer = null;
+      self.retries = 0;
+      self._emitStatus('connected');
+    }
     var msg = douyuParseDanmu(frame.body);
     if (msg) self._emitDanmu(msg);
   });
@@ -1972,7 +2023,7 @@ DouyuDanmuClient.prototype._scheduleReconnect = function () {
   var self = this;
   if (this.closed || this.reconnectTimer) return;
   this._emitStatus('reconnecting');
-  var delay = Math.min(2000 * Math.pow(2, this.retries), 60000);
+  var delay = Math.min(500 * Math.pow(2, this.retries), 60000);
   this.retries++;
   this.reconnectTimer = setTimeout(function () {
     self.reconnectTimer = null;
@@ -3566,11 +3617,63 @@ function huyaIsTarsStruct(value) {
 }
 
 function huyaDecodeDanmuFrame(value) {
+  return huyaDecodeDanmuFrames(value)[0] || null;
+}
+
+function huyaDecodeDanmuFrames(value) {
   var outer = huyaDecodeWebSocketCommand(value);
-  if (outer.cmdType !== 7) return null;
-  var push = huyaDecodePushMessage(outer.data);
-  if (push.uri !== 1400) return null;
-  var notice = huyaTarsDecodeStruct(push.msg, { pos: 0 });
+  var result = [];
+  function add(uri, bytes) {
+    if ((uri !== 1400 && uri !== 6501 && uri !== 2001314) || !(bytes instanceof Uint8Array)) return;
+    try {
+      // 虎牙实时超级弹幕。每次推送可包含多条仍在展示的留言。
+      if (uri === 2001314) {
+        var entries = huyaTarsDecodeStruct(bytes, { pos: 0 })[1];
+        if (!Array.isArray(entries)) return;
+        var now = Date.now();
+        entries.forEach(function (entry) {
+          if (!huyaIsTarsStruct(entry)) return;
+          var seconds = entry[5] == null ? entry[4] : entry[5];
+          if (!Number.isSafeInteger(seconds) || seconds <= 0) return;
+          var user = entry[0] && entry[0][1];
+          var amount = entry[2] > 0 ? entry[2] : entry[12] / 100;
+          var id = entry[9];
+          if (!Number.isSafeInteger(id) || id <= 0) {
+            id = [Math.round((now + seconds * 1000) / 1000), user, entry[1]].join(':');
+          }
+          var sc = specialChat('paid', user, entry[1], id,
+            Number.isFinite(amount) && amount > 0 ? '¥' + amount : '');
+          if (!sc) return;
+          sc.expiresAt = now + seconds * 1000;
+          result.push(sc);
+        });
+        return;
+      }
+      if (uri === 6501) {
+        var item = huyaTarsDecodeStruct(bytes, { pos: 0 });
+        if (!item[0] || !item[6] || !(Number(item[2]) > 0)) return;
+        var note = typeof item[7] === 'string' && item[7].trim();
+        result.push(specialChat(note ? 'giftNote' : 'gift', item[6], note || giftText('', item[2]), item[1]));
+        return;
+      }
+      var msg = huyaDecodeNotice(bytes);
+      if (msg) result.push(msg);
+    } catch (e) { /* 单条消息损坏时继续处理同批其他消息 */ }
+  }
+  if (outer.cmdType === 7) {
+    var push = huyaDecodePushMessage(outer.data);
+    add(push.uri, push.msg);
+  } else if (outer.cmdType === 22) {
+    var items = huyaTarsDecodeStruct(outer.data, { pos: 0 })[1];
+    if (Array.isArray(items)) items.forEach(function (item) {
+      if (item) add(Number(item[0]), item[1]);
+    });
+  }
+  return result;
+}
+
+function huyaDecodeNotice(bytes) {
+  var notice = huyaTarsDecodeStruct(bytes, { pos: 0 });
   var sender = huyaIsTarsStruct(notice[0]) ? notice[0] : null;
   var text = typeof notice[3] === 'string' ? notice[3] : '';
   if (!text) return null;
@@ -3711,7 +3814,7 @@ HuyaDanmuClient.prototype._emitStatus = function (status, detail) {
 };
 HuyaDanmuClient.prototype._emitDanmu = function (msg) {
   if (this.closed || !msg || !this.onDanmu) return;
-  var key = String(msg.user || '') + '\n' + String(msg.text || '');
+  var key = msg.special && msg.eventId ? msg.special + ':' + msg.eventId : String(msg.user || '') + '\n' + String(msg.text || '');
   var now = Date.now();
   if (this.recent[key] && this.recent[key] > now) return;
   this.recent[key] = now + 1000;
@@ -3762,7 +3865,12 @@ HuyaDanmuClient.prototype._connect = function () {
   var self = this;
   if (this.closed) return;
   try {
-    this.ws = new WebSocket(wsProxied('wss://cdnws.api.huya.com/'));
+    var target = 'wss://cdnws.api.huya.com/';
+    var proxy = wsProxied(target);
+    // Android 内置转发偶尔握手成功后停收。仅在本地代理与直连之间切换，尊重自定义远端代理。
+    this.localRelay = typeof window !== 'undefined' && !!window.LiveHubFullscreen &&
+      /^wss?:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/ws\?/.test(proxy);
+    this.ws = new WebSocket(this.localRelay && !this.retryViaRelay ? target : proxy);
   } catch (e) { this._scheduleReconnect(); return; }
   this.ws.binaryType = 'arraybuffer';
 
@@ -3776,7 +3884,7 @@ HuyaDanmuClient.prototype._connect = function () {
     clearTimeout(self.connectTimer);
     self.connectTimer = null;
     self.retries = 0;
-    self._emitStatus('connected');
+    self._emitStatus('connected', self.localRelay ? (self.retryViaRelay ? '本地转发' : '直连') : '');
     var ids = self.ids || {};
     var channelId = Number(ids.channelId) || parseInt(self.roomId, 10) || 0;
     var subChannelId = Number(ids.subChannelId) || channelId;
@@ -3819,14 +3927,14 @@ HuyaDanmuClient.prototype._send = function (bytes) {
 HuyaDanmuClient.prototype._handleBytes = function (bytes) {
   if (!bytes || !bytes.length) return;
   try {
-    var msg = huyaDecodeDanmuFrame(bytes);
-    if (msg) this._emitDanmu(msg);
+    huyaDecodeDanmuFrames(bytes).forEach(this._emitDanmu, this);
   } catch (e) { /* 非弹幕/控制帧忽略 */ }
 };
 HuyaDanmuClient.prototype._scheduleReconnect = function () {
   var self = this;
   if (this.closed || this.reconnectTimer) return;
   this._emitStatus('reconnecting');
+  if (this.localRelay) this.retryViaRelay = !this.retryViaRelay;
   var delay = Math.min(2000 * Math.pow(2, this.retries), 60000);
   this.retries++;
   this.reconnectTimer = setTimeout(function () {
@@ -3841,7 +3949,7 @@ HuyaDanmuClient.prototype._armWatchdog = function () {
     self.watchdog = null;
     try { self.ws && self.ws.close(); } catch (e) {}
     self._scheduleReconnect();
-  }, 60000);
+  }, this.localRelay ? 25000 : 60000);
 };
 HuyaDanmuClient.prototype.stop = function () {
   var wasClosed = this.closed;
@@ -4093,6 +4201,7 @@ function extractDouyinStreams(payload, roomId, requestedQuality) {
   return {
     platform: 'douyin',
     roomId: roomId,
+    danmuRoomId: /^\d+$/.test(data.id_str || '') ? data.id_str : roomId,
     title: data.title || '',
     anchor: owner.nickname || '',
     area: data.room_category || data.category || '',
@@ -4185,11 +4294,28 @@ var DouyinAdapter = {
    */
   resolveStream: function (roomId, opts) {
     opts = opts || {};
-    var url = 'https://live.douyin.com/webcast/room/web/enter/?aid=6383&app_name=douyin_web&live_id=1&device_platform=web&language=zh-CN&browser_language=zh-CN&browser_name=Mozilla&enter_from=web_live&room_id=' + encodeURIComponent(roomId);
-    return fetch(proxied(url, 'https://live.douyin.com/')).then(function (r) {
-      if (r && r.ok === false) throw new Error('抖音取流接口 HTTP ' + r.status);
-      return r.json();
-    }).then(function (j) {
+    var url = 'https://live.douyin.com/webcast/room/web/enter/?aid=6383&app_name=douyin_web&live_id=1&device_platform=web&language=zh-CN&browser_language=zh-CN&browser_name=Mozilla&enter_from=web_live';
+    // 网页直播间号和长数字房间 ID 使用不同参数。兼容直接输入旧版房间号。
+    function requestRoom(key) {
+      var endpoint = url + '&' + key + '=' + encodeURIComponent(roomId);
+      return fetch(proxied(endpoint, 'https://live.douyin.com/')).then(function (r) {
+        if (r && r.ok === false) throw new Error('抖音取流接口 HTTP ' + r.status);
+        return r.json().catch(function (err) {
+          if (err.name !== 'SyntaxError') throw err;
+          if (key === 'web_rid' && /end of JSON/i.test(err.message)) return requestRoom('room_id');
+          throw new Error('未收到有效直播信息，请确认正在开播且可公开访问');
+        });
+      });
+    }
+    var longId = /^\d{16,}$/.test(roomId);
+    var base = getProxyBase();
+    var response = !longId && base && typeof window !== 'undefined' && window.LiveHubFullscreen
+      ? fetch(base + '/douyin-room/' + encodeURIComponent(roomId), { cache: 'no-store' })
+          .then(function (r) { if (!r.ok) throw new Error('公开直播页不可用'); return r.json(); })
+          .then(function (data) { return { status_code: 0, data: data }; })
+          .catch(function () { return requestRoom('web_rid'); })
+      : requestRoom(longId ? 'room_id' : 'web_rid');
+    return response.then(function (j) {
       if (j && j.status_code !== 0) {
         throw new Error('抖音接口返回异常' + (j.status_msg ? '：' + j.status_msg : ''));
       }
@@ -4231,26 +4357,10 @@ var DouyinAdapter = {
     });
   },
 
-  fetchRoomMeta: function (roomId) {
-    var url = 'https://api.live.bilibili.com/xlive/web-room/v1/index/getInfoByRoom?room_id=' +
-      encodeURIComponent(roomId);
-    var headers = biliCookieHeaders(url, 'https://live.bilibili.com/');
-    return fetchJsonViaProxy(url, 'https://live.bilibili.com/', '', '', headers, 6000).then(function (j) {
-      var data = (j && j.data) || {};
-      var room = data.room_info || {};
-      var anchor = (data.anchor_info && data.anchor_info.base_info) || {};
-      return {
-        title: room.title || '',
-        anchor: anchor.uname || '',
-        area: room.area_name || room.parent_area_name || '',
-        avatar: normalizeCoverUrl(anchor.face || ''),
-        online: room.online != null ? room.online : '',
-        cover: normalizeCoverUrl(room.cover || room.keyframe || '')
-      };
-    });
-  },
-
   createDanmuClient: function (roomId, onDanmu, onStatus) {
+    if (typeof window !== 'undefined' && window.LiveHubFullscreen && /^\d{1,15}$/.test(roomId)) {
+      return androidDouyinChat(roomId, onDanmu, onStatus);
+    }
     return new DouyinDanmuClient(roomId, onDanmu, onStatus);
   }
 };
@@ -4515,6 +4625,24 @@ function douyinDecodeChatMessage(value) {
   return chat;
 }
 
+function douyinGiftMessage(msg) {
+  function fields(bytes) {
+    var result = {}, state = { pos: 0 };
+    while (state.pos < bytes.length) {
+      var key = Number(douyinReadVarint(bytes, state)), tag = key >>> 3, wire = key & 7;
+      if (wire === 0) result[tag] = douyinReadVarint(bytes, state);
+      else if (wire === 2) result[tag] = douyinReadBytes(bytes, state);
+      else douyinSkipField(bytes, state, wire);
+    }
+    return result;
+  }
+  var data = fields(msg.payload);
+  if (!data[7] || !data[15]) return null;
+  var name = fields(data[7])[3], gift = fields(data[15])[16];
+  if (!name || !gift) return null;
+  return specialChat('gift', huyaUtf8Decode(name), giftText(huyaUtf8Decode(gift), data[5] || data[6]), msg.msgId);
+}
+
 function douyinParseResponseDanmu(value) {
   var response = douyinDecodeResponse(value);
   var out = [];
@@ -4543,6 +4671,61 @@ function douyinDecompressGzip(value) {
  *  - msg 帧 payload 通常为 gzip 压缩的 Response，浏览器用 DecompressionStream('gzip')；
  *  - needAck 时回发 ack 帧（携带原 logId 与 internalExt）；
  *  - 仅消费 method=WebcastChatMessage 的聊天消息。 */
+// 安卓使用官网公开直播页的聊天列表，不把页面脚本接入应用桥。
+var douyinChatSerial = 0;
+function androidDouyinChat(webId, onDanmu, onStatus) {
+  var id = ++douyinChatSerial, timer, active = false, enabled = true, retries = 0;
+  function command(action) {
+    window.LiveHubFullscreen.postMessage(JSON.stringify({ action: action, id: id, room: String(webId) }));
+  }
+  function receive(event) {
+    if (!enabled || !event.detail || event.detail.id !== id || !Array.isArray(event.detail.rows)) return;
+    clearTimeout(timer);
+    if (!active) { active = true; onStatus('connected'); }
+    event.detail.rows.forEach(function (row) {
+      if (!Array.isArray(row) || !row[1]) return;
+      if (row[2] === 'paid' || row[2] === 'gift') {
+        var special = specialChat(row[2], row[0], row[1], row[3]);
+        if (special) onDanmu(special);
+      } else onDanmu({user: String(row[0]), text: String(row[1]), color: '#FFFFFF'});
+    });
+  }
+  function resume() {
+    clearTimeout(timer);
+    active = false;
+    if (!enabled || document.hidden) { command('chatStop'); return; }
+    onStatus('connecting');
+    // 先让视频解码器和 GPU 完成起播，再加载聊天室。
+    timer = setTimeout(function () {
+      command('chatStart');
+      timer = setTimeout(function () {
+        if (retries++ < 1) { resume(); return; }
+        onStatus('unavailable', '未收到公开弹幕');
+      }, 30000);
+    }, 1200);
+  }
+  return {
+    setVisible: function (visible) {
+      if (enabled === visible) return;
+      enabled = visible;
+      retries = 0;
+      resume();
+      if (!enabled) onStatus('closed');
+    },
+    start: function () {
+      window.addEventListener('livehub-chat', receive);
+      document.addEventListener('visibilitychange', resume);
+      resume();
+    },
+    stop: function () {
+      clearTimeout(timer);
+      window.removeEventListener('livehub-chat', receive);
+      document.removeEventListener('visibilitychange', resume);
+      command('chatStop');
+    }
+  };
+}
+
 function DouyinDanmuClient(roomId, onDanmu, onStatus) {
   this.roomId = roomId;
   this.onDanmu = onDanmu;
@@ -4594,8 +4777,7 @@ DouyinDanmuClient.prototype._buildWsUrl = function () {
     ['identity', 'audience'],
     ['need_persist_msg_count', '15'],
     ['room_id', String(this.roomId)],
-    ['heartbeatDuration', '0'],
-    ['signature', '00000000']
+    ['heartbeatDuration', '0']
   ];
   var query = params.map(function (pair) {
     return encodeURIComponent(pair[0]) + '=' + encodeURIComponent(pair[1]);
@@ -4605,7 +4787,7 @@ DouyinDanmuClient.prototype._buildWsUrl = function () {
 DouyinDanmuClient.prototype.start = function () {
   var self = this;
   if (this.closed) return;
-  this._emitStatus('connecting');
+  if (!this.retries) this._emitStatus('connecting');
   try {
     this.ws = new WebSocket(wsProxied(this._buildWsUrl()));
   } catch (e) { this._scheduleReconnect(); return; }
@@ -4620,8 +4802,7 @@ DouyinDanmuClient.prototype.start = function () {
   this.ws.onopen = function () {
     clearTimeout(self.connectTimer);
     self.connectTimer = null;
-    self.retries = 0;
-    self._emitStatus('connected');
+    self.confirmed = false;
     clearInterval(self.heartbeat);
     self.heartbeat = setInterval(function () {
       self._sendFrame(douyinEncodePushFrame({ payloadType: 'hb' }));
@@ -4639,7 +4820,7 @@ DouyinDanmuClient.prototype.start = function () {
     }
     self._handleBytes(huyaToBytes(data));
   };
-  this.ws.onerror = function () { self._emitStatus('error'); };
+  // 浏览器的 error 后还会收到 close，只由 close 安排重连。
   this.ws.onclose = function () {
     clearTimeout(self.connectTimer);
     self.connectTimer = null;
@@ -4658,6 +4839,7 @@ DouyinDanmuClient.prototype._sendFrame = function (bytes) {
 DouyinDanmuClient.prototype._handleBytes = function (bytes) {
   var self = this;
   if (!bytes || !bytes.length) return;
+  var socket = this.ws;
   var frame;
   try { frame = douyinDecodePushFrame(bytes); } catch (e) { return; }
   if (!frame || frame.payloadType !== 'msg' || !frame.payload || !frame.payload.length) return;
@@ -4665,9 +4847,14 @@ DouyinDanmuClient.prototype._handleBytes = function (bytes) {
     ? douyinDecompressGzip(frame.payload)
     : Promise.resolve(frame.payload);
   decompressed.then(function (plain) {
-    if (self.closed) return;
+    if (self.closed || self.ws !== socket) return;
     var response;
     try { response = douyinDecodeResponse(plain); } catch (e) { return; }
+    if (!self.confirmed) {
+      self.confirmed = true;
+      self.retries = 0;
+      self._emitStatus('connected');
+    }
     if (response.needAck) {
       self._sendFrame(douyinEncodePushFrame({
         logId: frame.logId,
@@ -4676,6 +4863,10 @@ DouyinDanmuClient.prototype._handleBytes = function (bytes) {
       }));
     }
     response.messages.forEach(function (msg) {
+      if (msg && msg.method === 'WebcastGiftMessage') {
+        try { self._emitDanmu(douyinGiftMessage(msg)); } catch (e) { /* 忽略损坏的单条礼物 */ }
+        return;
+      }
       if (!msg || msg.method !== 'WebcastChatMessage') return;
       try {
         var chat = douyinDecodeChatMessage(msg.payload);
@@ -4689,7 +4880,8 @@ DouyinDanmuClient.prototype._handleBytes = function (bytes) {
 DouyinDanmuClient.prototype._scheduleReconnect = function () {
   var self = this;
   if (this.closed || this.reconnectTimer) return;
-  this._emitStatus('reconnecting');
+  if (this.retries >= 3) this._emitStatus('unavailable', '后台自动重试');
+  else this._emitStatus('reconnecting');
   var delay = Math.min(2000 * Math.pow(2, this.retries), 60000);
   this.retries++;
   this.reconnectTimer = setTimeout(function () {
@@ -4845,12 +5037,14 @@ if (typeof module !== 'undefined' && module.exports) {
     huyaEncodeHuyaRegisterUser: huyaEncodeHuyaRegisterUser,
     huyaDecodeWebSocketCommand: huyaDecodeWebSocketCommand,
     huyaDecodePushMessage: huyaDecodePushMessage,
+    huyaDecodeDanmuFrames: huyaDecodeDanmuFrames,
     huyaDecodeDanmuFrame: huyaDecodeDanmuFrame,
     huyaParseDanmuChannelIds: huyaParseDanmuChannelIds,
     douyinEncodePushFrame: douyinEncodePushFrame,
     douyinDecodePushFrame: douyinDecodePushFrame,
     douyinDecodeResponse: douyinDecodeResponse,
     douyinDecodeResponseMessage: douyinDecodeResponseMessage,
+    douyinGiftMessage: douyinGiftMessage,
     douyinDecodeChatMessage: douyinDecodeChatMessage,
     douyinParseResponseDanmu: douyinParseResponseDanmu,
     douyinIsGzip: douyinIsGzip,

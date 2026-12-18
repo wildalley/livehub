@@ -28,6 +28,7 @@ const {
   huyaDecodeWebSocketCommand,
   huyaDecodePushMessage,
   huyaDecodeDanmuFrame,
+  huyaDecodeDanmuFrames,
   huyaParseDanmuChannelIds,
   douyinEncodePushFrame,
   douyinDecodePushFrame,
@@ -657,4 +658,164 @@ test('DanmuManager forwards messages, status and render controls, then cleans up
   assert.deepEqual(statuses, ['connecting', 'connected', 'closed']);
   manager.stop();
   assert.deepEqual(statuses, ['connecting', 'connected', 'closed']);
+});
+
+test('Huya batch push keeps all chat notices in order and ignores other events', () => {
+  const item = (uri, text) => tarsStructField(0, Buffer.concat([
+    tarsIntField(0, uri), tarsBytesField(1, tarsStringField(3, text))
+  ]));
+  const batch = huyaEncodeJceCommand(22, Buffer.concat([
+    Buffer.from(tarsHead(1, 9)), tarsIntField(0, 3),
+    item(1400, '第一条'), item(6111, '其他事件'), item(1400, '第二条')
+  ]));
+  assert.deepEqual(huyaDecodeDanmuFrames(batch).map(m => m.text), ['第一条', '第二条']);
+});
+
+test('Android Huya prefers direct chat, retries via local relay and preserves remote proxies', () => {
+  const urls = [];
+  let base = 'http://127.0.0.1:8095';
+  const sandbox = {
+    window: { LiveHubFullscreen: {} },
+    localStorage: { getItem: () => base },
+    WebSocket: class { constructor(url) { urls.push(url); } close() {} },
+    setTimeout: () => 1, clearTimeout() {}, clearInterval() {}
+  };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../js/platforms.js'), 'utf8'), sandbox);
+  const client = new sandbox.HuyaDanmuClient('518518', () => {});
+  client._connect();
+  assert.equal(urls[0], 'wss://cdnws.api.huya.com/');
+  client.ws.onclose();
+  client._connect();
+  assert.ok(urls[1].startsWith('ws://127.0.0.1:8095/ws?target='));
+  base = 'https://relay.example.org';
+  new sandbox.HuyaDanmuClient('518518', () => {})._connect();
+  assert.ok(urls[2].startsWith('wss://relay.example.org/ws?target='));
+});
+
+test('Douyin retries back off until a valid message confirms this socket', async () => {
+  const statuses = [];
+  const client = PlatformAdapter.get('douyin').createDanmuClient('7720536704771328818', () => {}, s => statuses.push(s));
+  assert.match(client._buildWsUrl(), /room_id=7720536704771328818/);
+  client.retries = 3;
+  client._scheduleReconnect();
+  assert.deepEqual(statuses, ['unavailable']);
+  clearTimeout(client.reconnectTimer);
+  client.reconnectTimer = null;
+  const frame = douyinEncodePushFrame({payloadType: 'msg', payload: pbBytes(2, 'cursor')});
+  client.ws = {};
+  client._handleBytes(frame);
+  client.ws = {};
+  await Promise.resolve();
+  assert.equal(client.retries, 4);
+  client._handleBytes(frame);
+  await Promise.resolve();
+  assert.equal(client.retries, 0);
+  assert.deepEqual(statuses, ['unavailable', 'connected']);
+  client.stop();
+});
+
+test('Android Douyu uses direct chat, waits for login and honors remote relays', () => {
+  let base = 'http://127.0.0.1:8095';
+  const statuses = [];
+  const sandbox = {
+    window: { LiveHubFullscreen: {} }, localStorage: { getItem: () => base },
+    WebSocket: class { constructor(url) { this.url = url; } close() {} },
+    setTimeout: () => 1, clearTimeout() {}, setInterval: () => 1, clearInterval() {},
+    TextEncoder, TextDecoder, Uint8Array
+  };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../js/platforms.js'), 'utf8'), sandbox);
+  const client = new sandbox.DouyuDanmuClient('63136', () => {}, s => statuses.push(s));
+  client.start();
+  assert.equal(client.ws.url, 'wss://danmuproxy.douyu.com:8506/');
+  client.ws.onopen();
+  assert.deepEqual(statuses, ['connecting']);
+  client._handleBytes(douyuEncodeFrame('type@=loginres/', 690));
+  assert.equal(statuses.at(-1), 'connected');
+  client.stop();
+  base = 'https://relay.example.org';
+  const remote = new sandbox.DouyuDanmuClient('63136', () => {});
+  remote.start();
+  assert.ok(remote.ws.url.startsWith('wss://relay.example.org/ws?target='));
+  remote.stop();
+});
+
+test('Android Douyin reports only live rows and stops its page with the current session', () => {
+  const actions = [], events = {}, messages = [], statuses = [];
+  let timer;
+  const sandbox = {
+    window: {
+      LiveHubFullscreen: { postMessage: raw => actions.push(JSON.parse(raw)) },
+      addEventListener: (name, cb) => { events[name] = cb; },
+      removeEventListener: name => { delete events[name]; }
+    },
+    document: { hidden: false, addEventListener() {}, removeEventListener() {} },
+    setTimeout(fn) { timer = fn; return 1; }, clearTimeout() {}
+  };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../js/platforms.js'), 'utf8'), sandbox);
+  const chat = sandbox.DouyinAdapter.createDanmuClient('97357794054', m => messages.push(m), status => statuses.push(status));
+  chat.start();
+  timer();
+  assert.equal(actions[0].action, 'chatStart');
+  const rows = [['viewer', 'test']];
+  events['livehub-chat']({ detail: { id: 0, rows } });
+  assert.equal(messages.length, 0);
+  events['livehub-chat']({ detail: { id: actions[0].id, rows } });
+  assert.equal(messages[0].text, 'test');
+  assert.equal(statuses.at(-1), 'connected');
+  chat.stop();
+  assert.equal(actions.at(-1).action, 'chatStop');
+  assert.ok(!events['livehub-chat']);
+});
+
+test('paid comments, gifts and regular chat remain distinct without guessing monetary amounts', () => {
+  const sc = biliParseDanmuPacket({ operation: 5, body: JSON.stringify({ cmd: 'SUPER_CHAT_MESSAGE',
+    data: { id_str: '778899', user_info: { uname: '观众' }, price: 30, message: '晚上好' } }) });
+  assert.deepEqual(sc, { special: 'paid', user: '观众', text: '晚上好', price: '¥30', eventId: '778899' });
+  assert.equal(biliParseDanmuJson({cmd:'SEND_GIFT', data:{uname:'A', giftName:'花', num:2}}).special, 'gift');
+  const ssd = douyuParseDanmu('type@=ssd/sdid@=12/content@=加油/');
+  assert.equal(ssd.text, '加油');
+  assert.equal(ssd.special, 'super');
+  assert.equal(ssd.price, '');
+  assert.equal(douyuParseDanmu('type@=chatmsg/nn@=A/txt@=付费留言/').special, undefined);
+  assert.equal(douyuParseDanmu('type@=dgb/gfid@=1/nn@=A/gfcnt@=2/').text, '送出礼物 × 2');
+  const item = Buffer.concat([tarsIntField(0, 123), tarsStringField(1,'order'), tarsIntField(2,2),
+    tarsStringField(6,'观众'), tarsStringField(7,'礼物留言内容')]);
+  const frame = huyaEncodeJceCommand(7, Buffer.concat([tarsIntField(1,6501), tarsBytesField(2,item)]));
+  assert.deepEqual(huyaDecodeDanmuFrame(frame), { special: 'giftNote', user: '观众',
+    text:'礼物留言内容', eventId:'order', price:'' });
+  const payload = Buffer.concat([pbInt(5,3), pbBytes(7,pbBytes(3,'访客')),pbBytes(15,pbBytes(16,'玫瑰'))]);
+  const gift = require('../js/platforms.js').douyinGiftMessage({payload, msgId:42});
+  assert.equal(gift.user, '访客');
+  assert.equal(gift.special, 'gift');
+  assert.equal(gift.text,'送出玫瑰 × 3');
+  assert.equal(gift.price,'');
+});
+
+test('B站醒目留言优先使用截止时间，缺失时按开始时间和秒数计算', () => {
+  const parse = data => biliParseDanmuJson({cmd: 'SUPER_CHAT_MESSAGE', data: {message: 'SC', ...data}});
+  assert.equal(parse({start_time: 100, time: 60, end_time: 155}).expiresAt, 155000);
+  assert.equal(parse({start_time: 100, time: 60}).expiresAt, 160000);
+  const before = Date.now();
+  const end = parse({time: 60}).expiresAt;
+  assert.ok(end >= before + 60000 && end <= Date.now() + 60000);
+});
+
+test('虎牙实时超级弹幕按剩余时间到期，不根据金额重算', () => {
+  function parse(left) {
+    const entry = Buffer.concat([tarsStructField(0, tarsStringField(1, '访客')),
+      tarsStringField(1, '加油'), tarsIntField(2, 30), tarsIntField(4, 120),
+      left == null ? Buffer.alloc(0) : tarsIntField(5, left), tarsIntField(9, 456)]);
+    const body = Buffer.concat([Buffer.from(tarsHead(1, 9)), tarsIntField(0, 1), tarsStructField(0, entry)]);
+    return huyaDecodeDanmuFrame(huyaEncodeJceCommand(7, Buffer.concat([
+      tarsIntField(1, 2001314), tarsBytesField(2, body)])));
+  }
+  const now = Date.now();
+  const sc = parse(7);
+  assert.equal(sc.user, '访客');
+  assert.equal(sc.price, '¥30');
+  assert.equal(sc.eventId, '456');
+  assert.equal(sc.special, 'paid');
+  assert.ok(sc.expiresAt >= now + 7000 && sc.expiresAt <= Date.now() + 7000);
+  assert.ok(parse(null).expiresAt >= now + 120000);
+  assert.equal(parse(0), null);
 });

@@ -596,3 +596,53 @@ test('DouyinAdapter preserves business errors without a CORS proxy hint', async 
     global.fetch = oldFetch;
   }
 });
+
+test('Bilibili reports the actual QN when the server overrides an offered quality', () => {
+  const codec = { codec_name: 'avc', current_qn: 400, accept_qn: [10000, 400, 250], base_url: 'https://cdn.test/live.flv' };
+  const info = biliExtractPlayInfo({ play_info: [{ format: [{ format_name: 'flv', codec: [codec] }] }] }, '1', '10000');
+  assert.equal(info.selectedQuality, '400');
+});
+
+test('Douyin retries empty web room responses once and reports a readable error', async () => {
+  const original = global.fetch;
+  const calls = [];
+  global.fetch = async url => {
+    calls.push(decodeURIComponent(url));
+    return { ok: true, json: async () => JSON.parse('') };
+  };
+  try {
+    const adapter = PlatformAdapter.get('douyin');
+    await assert.rejects(adapter.resolveStream('33077025320'), /未收到有效直播信息/);
+    assert.equal(calls.length, 2);
+    assert.match(calls[0], /web_rid=33077025320/);
+    assert.match(calls[1], /room_id=33077025320/);
+    await assert.rejects(adapter.resolveStream('7312345678901234567'), /未收到有效直播信息/);
+    assert.equal(calls.length, 3);
+    assert.match(calls[2], /room_id=7312345678901234567/);
+  } finally {
+    global.fetch = original;
+  }
+});
+
+test('Android resolves a public Douyin web room via the local service', async () => {
+  const original = global.fetch;
+  const prev = global.window;
+  global.window = { LiveHubFullscreen: {}, location: { hostname: '127.0.0.1', origin: 'http://127.0.0.1:8095' } };
+  global.fetch = async url => {
+    assert.equal(url, 'http://127.0.0.1:8095/douyin-room/31862549675');
+    return { ok: true, json: async () => ({ room: {
+      id_str: '7720536704771328818', status: 2, owner: { nickname: '主播' }, stream_url: { flv_pull_url: { HD1: 'https://a.test/play.flv' } }
+    } }) };
+  };
+  try {
+    const parsed = PlatformAdapter.parseRoomInput('huya', 'https://live.douyin.com/31862549675?anchor_id=3294573111811501&is_vs=0');
+    const info = await PlatformAdapter.get(parsed.platform).resolveStream(parsed.roomId);
+    assert.equal(info.danmuRoomId, '7720536704771328818');
+    assert.equal(info.anchor, '主播');
+    assert.equal(info.urls.flv, 'https://a.test/play.flv');
+  } finally {
+    global.fetch = original;
+    if (prev === undefined) delete global.window;
+    else global.window = prev;
+  }
+});
