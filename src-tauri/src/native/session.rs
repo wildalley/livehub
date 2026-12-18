@@ -84,7 +84,7 @@ pub struct NativeSession {
     pending: Mutex<Pending>,
     next_id: AtomicU64,
     queue: tokio::sync::Mutex<()>,
-    shader_map: BTreeMap<String, PathBuf>,
+    shader_map: Mutex<BTreeMap<String, PathBuf>>,
     shader_dirs: Vec<PathBuf>,
     default_profile: String,
     fatal: Mutex<Option<String>>,
@@ -126,7 +126,7 @@ impl NativeSession {
             pending: Mutex::new(HashMap::new()),
             next_id: AtomicU64::new(1),
             queue: tokio::sync::Mutex::new(()),
-            shader_map,
+            shader_map: Mutex::new(shader_map),
             shader_dirs,
             default_profile: profile.clone(),
             fatal: Mutex::new(None),
@@ -138,11 +138,34 @@ impl NativeSession {
     }
 
     fn shader_info_for(&self, profile: &str) -> ShaderInfo {
-        let resolved = resolve_profile(profile, &self.shader_map);
+        let resolved = resolve_profile(profile, &self.shader_map.lock().unwrap());
         ShaderInfo {
             requested: resolved.shader_names.clone(),
             found: resolved.shader_names,
             missing: resolved.missing_shaders,
+        }
+    }
+
+    pub fn shader_names(&self) -> Vec<String> {
+        self.shader_map.lock().unwrap().keys().cloned().collect()
+    }
+
+    pub fn shader_dirs(&self) -> &[PathBuf] {
+        &self.shader_dirs
+    }
+
+    /// 重新扫描着色器目录（如设置里下载完成后），更新档位信息并通知播放器重新套用当前档位。
+    pub fn reload_shaders(&self) {
+        let map = livehub_player::profile::scan_shader_dirs(&self.shader_dirs);
+        *self.shader_map.lock().unwrap() = map.clone();
+        let profile = self.state.lock().unwrap().profile.clone();
+        let info = self.shader_info_for(&profile);
+        self.state.lock().unwrap().shader_info = info;
+        if let Some(sender) = self.current_sender() {
+            let _ = sender.send(PlayerRequest {
+                id: None,
+                command: livehub_player::player::PlayerCommand::SetShaderMap(map),
+            });
         }
     }
 
@@ -577,7 +600,7 @@ impl NativeSession {
     }
 
     pub fn health(&self) -> (u16, Value) {
-        let shaders: Vec<&String> = self.shader_map.keys().collect();
+        let shaders: Vec<String> = self.shader_names();
         if let Some(err) = self.fatal_error() {
             return (
                 503,
@@ -616,10 +639,11 @@ impl NativeSession {
     }
 
     pub fn profiles(&self) -> Value {
+        let map = self.shader_map.lock().unwrap().clone();
         let list: Vec<Value> = livehub_player::profile::PROFILE_ORDER
             .iter()
             .map(|name| {
-                let resolved = resolve_profile(name, &self.shader_map);
+                let resolved = resolve_profile(name, &map);
                 json!({
                     "name": name,
                     "label": resolved.label,
@@ -629,7 +653,7 @@ impl NativeSession {
                 })
             })
             .collect();
-        let shaders: Vec<&String> = self.shader_map.keys().collect();
+        let shaders: Vec<String> = map.keys().cloned().collect();
         json!({
             "ok": true,
             "defaultProfile": self.default_profile,

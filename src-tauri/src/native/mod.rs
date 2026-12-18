@@ -30,8 +30,9 @@ use session::ApiError;
 
 use crate::server::json_response;
 
-pub fn create_session() -> Arc<NativeSession> {
-    let shader_dirs = default_shader_dirs(&[]);
+/// `extra`：额外的着色器目录（应用数据目录下由设置页下载的文件），排在最前。
+pub fn create_session(extra: &[std::path::PathBuf]) -> Arc<NativeSession> {
+    let shader_dirs = default_shader_dirs(extra);
     let shader_map = scan_shader_dirs(&shader_dirs);
     NativeSession::new("balanced", shader_map, shader_dirs)
 }

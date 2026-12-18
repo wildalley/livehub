@@ -2652,7 +2652,10 @@ html[data-ui-mode="mobile"] .drawer-tab.active::after { left: 12px; right: 12px;
 .drawer[data-active-tab="danmu"] [data-settings-pane="danmu"],
 .drawer[data-active-tab="account"] [data-settings-pane="account"],
 .drawer[data-active-tab="devices"] [data-settings-pane="devices"],
-.drawer[data-active-tab="diag"] [data-settings-pane="diag"] { display: flex; }
+.drawer[data-active-tab="diag"] [data-settings-pane="diag"],
+.drawer[data-active-tab="about"] [data-settings-pane="about"] { display: flex; }
+/* 按平台隐藏的设置卡片（如仅桌面版的画质增强文件） */
+.drawer [data-settings-pane][hidden] { display: none !important; }
 .drawer[data-active-tab="diag"] details[data-settings-pane="diag"] { display: block; }
 
 html.theme-switching,
@@ -3589,6 +3592,31 @@ html[data-ui-mode="mobile"] .chat-expand-btn span { writing-mode: horizontal-tb;
 
 
 /* ---------- 设置 · 设备：配对与同步 ---------- */
+/* 设置 → 播放：画质增强文件 */
+.shader-group-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.shader-group-list .hint { color: var(--text-3); font-size: 12.5px; }
+.shader-group {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+.shader-group-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.shader-group-copy strong { font-size: 13px; font-weight: 650; }
+.shader-group-copy small { color: var(--text-3); font-size: 12px; line-height: 1.45; }
+.shader-group .status-pill { flex: none; }
+.shader-group .ghost-btn { flex: none; }
+
+/* 设置 → 关于：更新进度 */
+.update-progress { display: flex; align-items: center; gap: 10px; }
+.update-progress[hidden] { display: none; }
+.update-progress-bar { flex: 1; height: 6px; border-radius: 99px; background: var(--surface-2); overflow: hidden; }
+.update-progress-bar > span { display: block; height: 100%; width: 0; background: var(--accent); transition: width .2s ease; }
+#updateProgressText { flex: none; min-width: 3.5em; color: var(--text-2); font-size: 12px; font-family: var(--font-num); text-align: right; }
+#updateInfo { white-space: pre-line; }
+
 .sync-peer-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .sync-peer-list .hint { color: var(--text-3); font-size: 12.5px; }
 .sync-peer {

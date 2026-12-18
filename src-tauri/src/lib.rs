@@ -8,7 +8,10 @@
 #[cfg(desktop)]
 mod douyin;
 mod server;
+#[cfg(desktop)]
+mod shaders;
 mod sync;
+mod update;
 #[cfg(desktop)]
 mod native;
 #[cfg(desktop)]
@@ -36,6 +39,8 @@ pub fn run() {
     let hash = start_hash();
 
     let builder = tauri::Builder::default();
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
     // 抖音桥（实验）：依赖多窗口，仅桌面端
     #[cfg(desktop)]
     let douyin_bridge = douyin::DouyinBridge::new();
@@ -50,7 +55,9 @@ pub fn run() {
             let web_port = web.local_addr()?.port();
             // 多设备收藏同步：状态存应用数据目录；本地接口挂在回环服务上，局域网端口按需监听
             let sync_hub = sync::SyncHub::load(app.path().app_data_dir().ok(), sync::LAN_PORT);
-            let router = server::router().merge(sync::local_router(sync_hub.clone()));
+            let router = server::router()
+                .merge(sync::local_router(sync_hub.clone()))
+                .merge(update::router(update::Updates::new(app.handle().clone())));
             tauri::async_runtime::spawn(async move { sync_hub.start_if_needed().await });
             #[cfg(desktop)]
             let router = {
@@ -74,7 +81,9 @@ pub fn run() {
 
             #[cfg(desktop)]
             let session = {
-                let session = native::create_session();
+                // 设置页下载的超分 / 动画着色器放在应用数据目录，优先于其他目录
+                let shader_dir = app.path().app_data_dir().ok().map(|dir| dir.join("shaders"));
+                let session = native::create_session(shader_dir.as_slice());
                 let listener = tauri::async_runtime::block_on(server::bind(NATIVE_PORT))?;
                 let core_port = listener.local_addr()?.port();
                 // Linux 经 WebKit 消息通道上报舞台；Windows / macOS 经 HTTP /embed（bridge=http）
@@ -82,7 +91,10 @@ pub fn run() {
                 let (embed, bridge) = (None, "");
                 #[cfg(not(target_os = "linux"))]
                 let (embed, bridge) = (Some(native::embed_handler(app.handle().clone())), "&bridge=http");
-                let router = native::router(session.clone(), embed);
+                let mut router = native::router(session.clone(), embed);
+                if let Some(dir) = shader_dir {
+                    router = router.merge(shaders::router(shaders::ShaderStore::new(dir, session.clone())));
+                }
                 tauri::async_runtime::spawn(async move {
                     if let Err(err) = axum::serve(listener, router).await {
                         eprintln!("[livehub] 原生播放接口异常退出：{err}");

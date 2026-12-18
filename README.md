@@ -48,7 +48,9 @@
 | **macOS Apple Silicon** | `livehub-v*-macos-arm64.tar.gz` | 含预编译 `bin/livehub-player`（需 `brew install mpv` 提供 `libmpv`），运行 `./LiveHub.command` |
 | **通用 Web / Android (Termux)** | `livehub-v*-web-portable.zip` / `.tar.gz` | 纯 Node.js + Web 前端便携包，无需编译，适合 Android / Termux / 平板 / TV 浏览器 |
 
-> 提示：如需 FSRCNNX 超分与 Anime4K 动画增强着色器，解压后在目录内执行一次 `npm run shaders` 即可自动下载到 `tools/shaders/`。
+> 提示：桌面应用在 设置 → 播放 → 画质增强文件 里一键下载 FSRCNNX 超分与 Anime4K 动画着色器（补帧无需文件）；Node 版解压后在目录内执行一次 `npm run shaders` 下载到 `tools/shaders/`。
+>
+> 设置 → 关于 可以检查更新：Windows 安装包与 macOS 应用在应用内下载安装，其他版本给出下载页。
 
 ## 从源码快速开始
 

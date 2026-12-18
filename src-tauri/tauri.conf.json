@@ -43,5 +43,16 @@
     },
     "publisher": "wildalley",
     "copyright": "MIT License"
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDAwQTQ3RUY5M0RERDJERkQKUldUOUxkMDkrWDZrQURtUEZNdkNMbGtlS3pIWG5aYWZMbEJzVlY1V2RiQjZTOEF0Wkw5UVY5RUkK",
+      "endpoints": [
+        "https://github.com/wildalley/livehub/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
   }
 }

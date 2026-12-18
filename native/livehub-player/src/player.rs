@@ -116,6 +116,8 @@ pub enum PlayerCommand {
     SetVolume(f64),
     SetAutoDowngrade(bool),
     SetDisplayFps(f64),
+    /// 着色器文件变化（如设置里下载完成）后替换查找表，并重新套用当前档位。
+    SetShaderMap(BTreeMap<String, PathBuf>),
     PushDanmu(Vec<DanmuItem>),
     ConfigureDanmu(DanmuConfigPatch),
     ClearDanmu,
@@ -610,6 +612,13 @@ impl Player {
             }
             PlayerCommand::SetProfile(name) => {
                 self.switch_profile(&name)?;
+                Ok(true)
+            }
+            PlayerCommand::SetShaderMap(map) => {
+                self.shader_map = map;
+                if let Err(err) = self.apply_current_profile() {
+                    self.info(&format!("着色器更新后重新套用档位失败：{err}"));
+                }
                 Ok(true)
             }
             PlayerCommand::CycleProfile => {

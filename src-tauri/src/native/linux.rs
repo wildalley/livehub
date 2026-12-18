@@ -5,7 +5,7 @@ use std::sync::{mpsc, Arc};
 use gtk::prelude::*;
 use livehub_player::cli::CliOptions;
 use livehub_player::embed::{self, EmbedHooks, EmbeddedPlayer};
-use livehub_player::profile::{default_shader_dirs, scan_shader_dirs};
+use livehub_player::profile::scan_shader_dirs;
 
 use super::NativeSession;
 
@@ -34,8 +34,7 @@ pub fn embed_into_window(
         verbose,
         ..CliOptions::default()
     };
-    let shader_dirs = default_shader_dirs(&[]);
-    let shader_map = scan_shader_dirs(&shader_dirs);
+    let shader_map = scan_shader_dirs(session.shader_dirs());
 
     let (events_tx, events_rx) = mpsc::channel();
     session.spawn_event_pump(events_rx);

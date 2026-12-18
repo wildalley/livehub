@@ -41,6 +41,10 @@ getrandom = "0.2"
 [target.'cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))'.dependencies]
 livehub-player = { path = "../native/livehub-player" }
 
+# 应用内更新：Windows 安装包与 macOS .app（Linux 裸二进制 / Android 只提示新版并给下载链接）
+[target.'cfg(any(target_os = "windows", target_os = "macos"))'.dependencies]
+tauri-plugin-updater = "2"
+
 # 桌面 Linux：GtkGLArea 内嵌层
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = "0.19"

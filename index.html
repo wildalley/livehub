@@ -615,6 +615,7 @@
               <button type="button" class="drawer-tab" role="tab" aria-selected="false" data-settings-tab="account">账号</button>
             <button type="button" class="drawer-tab" role="tab" aria-selected="false" data-settings-tab="devices">设备</button>
               <button type="button" class="drawer-tab" role="tab" aria-selected="false" data-settings-tab="diag">诊断</button>
+              <button type="button" class="drawer-tab" role="tab" aria-selected="false" data-settings-tab="about">关于</button>
             </div>
             <div class="drawer-body">
               <!-- 外观 -->
@@ -700,6 +701,21 @@
                     <small>显卡跟不上时依次降到均衡、低延迟</small>
                   </span>
                 </label>
+              </section>
+
+              <section id="shaderSection" class="drawer-card" data-settings-pane="playback" hidden>
+                <div class="drawer-card-head">
+                  <h3>画质增强文件</h3>
+                  <span id="shaderStatusPill" class="status-pill">检测中</span>
+                </div>
+                <p class="field-hint">“超分”“动画”“极致”档需要下载着色器文件才能生效；补帧由 libmpv 内置完成，无需下载。下载失败时会自动换用国内镜像。</p>
+                <ul id="shaderGroupList" class="shader-group-list">
+                  <li class="hint">正在读取…</li>
+                </ul>
+                <div class="diag-actions">
+                  <button type="button" id="shaderDownloadAllBtn" class="primary small">下载全部</button>
+                </div>
+                <p id="shaderJobInfo" class="field-hint" hidden></p>
               </section>
 
               <section id="backgroundSection" class="drawer-card" data-settings-pane="playback">
@@ -868,6 +884,32 @@
                 </button>
               </div>
               <dl id="hwInfo" class="hw-info"></dl>
+            </section>
+
+            <!-- 关于 -->
+            <section class="drawer-card about-card" data-settings-pane="about">
+              <div class="drawer-card-head">
+                <h3>LiveHub</h3>
+                <span id="aboutVersion" class="status-pill">版本 —</span>
+              </div>
+              <p class="field-hint">B 站、斗鱼、虎牙和抖音直播聚合播放器，MIT 许可证开源。</p>
+              <div class="diag-actions">
+                <button type="button" id="updateCheckBtn" class="primary small">
+                  <svg class="icon" aria-hidden="true"><use href="#i-refresh"></use></svg><span>检查更新</span>
+                </button>
+                <button type="button" id="updateInstallBtn" class="primary small" hidden>下载并安装</button>
+                <button type="button" id="updateOpenBtn" class="ghost-btn small" hidden>前往下载页</button>
+                <button type="button" id="aboutRepoBtn" class="ghost-btn small">项目主页</button>
+              </div>
+              <p id="updateInfo" class="field-hint" aria-live="polite">只在点击“检查更新”时联网查询。</p>
+              <div id="updateProgress" class="update-progress" hidden>
+                <div class="update-progress-bar"><span id="updateProgressFill"></span></div>
+                <span id="updateProgressText">0%</span>
+              </div>
+              <details id="updateNotesBox" class="drawer-subdetails" hidden>
+                <summary>更新说明<svg class="icon" aria-hidden="true"><use href="#i-chevron-down"></use></svg></summary>
+                <pre id="updateNotes" class="diag-preview"></pre>
+              </details>
             </section>
 
             <!-- 诊断 -->

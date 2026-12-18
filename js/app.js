@@ -662,6 +662,230 @@
     }).catch(function (err) { toast('配对失败：' + err.message, 'warn'); });
   }
 
+  /* ---------- 设置 → 播放：画质增强文件（仅桌面内嵌壳，接口在原生核心 /shaders/*） ---------- */
+  var shaderState = { timer: 0, lastFinished: null };
+
+  function renderShaderStatus(data) {
+    var list = $('shaderGroupList');
+    var pill = $('shaderStatusPill');
+    var allBtn = $('shaderDownloadAllBtn');
+    var info = $('shaderJobInfo');
+    var groups = (data && data.groups) || [];
+    var job = (data && data.job) || {};
+    var installed = groups.filter(function (g) { return g.installed; }).length;
+    if (pill) {
+      pill.textContent = job.running ? '下载中' : (installed === groups.length && groups.length ? '已全部安装' : installed + '/' + groups.length + ' 已安装');
+      pill.className = 'status-pill ' + (job.running ? 'warn' : (installed === groups.length && groups.length ? 'ok' : ''));
+    }
+    if (allBtn) {
+      allBtn.disabled = !!job.running;
+      allBtn.hidden = !!groups.length && installed === groups.length;
+    }
+    if (list) {
+      list.replaceChildren.apply(list, groups.map(function (group) {
+        var li = createEl('li', 'shader-group');
+        var copy = createEl('div', 'shader-group-copy');
+        copy.appendChild(createEl('strong', '', group.label));
+        copy.appendChild(createEl('small', '', group.desc));
+        li.appendChild(copy);
+        var active = job.running && (job.group === group.id || job.group === 'all');
+        if (group.installed) {
+          li.appendChild(createEl('span', 'status-pill ok', '已安装'));
+        } else {
+          var btn = createEl('button', 'ghost-btn small', active ? '下载中…' : (group.partial ? '补全' : '下载'));
+          btn.type = 'button';
+          btn.disabled = !!job.running;
+          btn.addEventListener('click', function () { startShaderDownload(group.id); });
+          li.appendChild(btn);
+        }
+        return li;
+      }));
+    }
+    if (info) {
+      var text = '';
+      if (job.running) {
+        text = '正在下载 ' + (job.current || '…') + '（' + job.done + '/' + job.total + '）';
+      } else if (job.error) {
+        text = '部分文件下载失败，可稍后重试：\n' + job.error;
+      } else if (data && data.dir) {
+        text = '保存位置：' + data.dir;
+      }
+      info.textContent = text;
+      info.hidden = !text;
+    }
+  }
+
+  function refreshShaderStatus() {
+    if (!state.native.embedded) return Promise.resolve(null);
+    return nativeRequest('/shaders/status').then(function (data) {
+      renderShaderStatus(data);
+      var job = data.job || {};
+      if (job.running) {
+        clearTimeout(shaderState.timer);
+        shaderState.timer = setTimeout(refreshShaderStatus, 800);
+      } else if (job.finishedAt && shaderState.lastFinished !== null && job.finishedAt !== shaderState.lastFinished) {
+        toast(job.error ? '画质增强文件部分下载失败' : '画质增强文件已下载，立即生效', job.error ? 'warn' : 'success');
+        log('着色器下载完成' + (job.error ? '（有失败）：' + job.error : ''));
+      }
+      if (!job.running) shaderState.lastFinished = job.finishedAt || 0;
+      return data;
+    }).catch(function (e) {
+      var list = $('shaderGroupList');
+      if (list) list.replaceChildren(createEl('li', 'hint', '无法读取：' + e.message));
+    });
+  }
+
+  function startShaderDownload(group) {
+    shaderState.lastFinished = shaderState.lastFinished || 0;
+    nativeRequest('/shaders/download', {
+      method: 'POST',
+      body: JSON.stringify({ group: group || 'all' })
+    }).then(function (data) {
+      renderShaderStatus(data);
+      clearTimeout(shaderState.timer);
+      shaderState.timer = setTimeout(refreshShaderStatus, 800);
+    }).catch(function (e) {
+      toast('无法开始下载：' + e.message, 'warn');
+    });
+  }
+
+  /* ---------- 设置 → 关于：版本与应用内更新（接口在本页同源 /app/update/*） ---------- */
+  var REPO_URL = 'https://github.com/wildalley/livehub';
+  var updateState = { info: null, timer: 0, available: null };
+
+  function appRequest(path, options) {
+    return fetch(path, Object.assign({ cache: 'no-store' }, options || {})).then(function (res) {
+      return res.text().then(function (text) {
+        var data = null;
+        try { data = text ? JSON.parse(text) : null; } catch (e) {}
+        if (!res.ok) {
+          var err = new Error((data && data.error) || ('HTTP ' + res.status));
+          err.status = res.status;
+          err.data = data;
+          throw err;
+        }
+        return data;
+      });
+    });
+  }
+
+  function formatBytes(n) {
+    if (!n) return '0 MB';
+    return (n / 1048576).toFixed(n >= 10485760 ? 0 : 1) + ' MB';
+  }
+
+  function setUpdateInfo(text) {
+    var info = $('updateInfo');
+    if (info) info.textContent = text;
+  }
+
+  function renderUpdateProgress(st) {
+    var box = $('updateProgress');
+    var fill = $('updateProgressFill');
+    var label = $('updateProgressText');
+    var phase = st && st.phase;
+    var busy = phase === 'downloading' || phase === 'installing' || phase === 'restarting';
+    if (box) box.hidden = !busy;
+    var pct = st && st.total ? Math.min(100, Math.round(st.downloaded / st.total * 100)) : 0;
+    if (fill) fill.style.width = (phase === 'downloading' ? pct : 100) + '%';
+    if (label) {
+      label.textContent = phase === 'downloading'
+        ? (st.total ? pct + '%' : formatBytes(st.downloaded))
+        : (phase === 'installing' ? '安装中' : '重启中');
+    }
+    var install = $('updateInstallBtn');
+    if (install) install.disabled = busy;
+    var check = $('updateCheckBtn');
+    if (check) check.disabled = busy;
+    if (phase === 'installing') setUpdateInfo('下载完成，正在安装。安装完成后 LiveHub 会自动重新打开。');
+    if (phase === 'error') setUpdateInfo(st.error || '更新失败');
+  }
+
+  function refreshUpdateStatus() {
+    return appRequest('/app/update/status').then(function (st) {
+      var ver = $('aboutVersion');
+      if (ver) ver.textContent = '版本 ' + st.current;
+      renderUpdateProgress(st);
+      if (st.phase === 'downloading' || st.phase === 'installing' || st.phase === 'restarting') {
+        clearTimeout(updateState.timer);
+        updateState.timer = setTimeout(refreshUpdateStatus, 500);
+      }
+      return st;
+    }).catch(function (e) {
+      // 网页版（Node 服务）没有更新接口
+      if (e.status === 404) {
+        var btn = $('updateCheckBtn');
+        if (btn) btn.hidden = true;
+        setUpdateInfo('网页版请到项目主页查看最新版本。');
+      }
+      return null;
+    });
+  }
+
+  function checkForUpdates() {
+    var btn = $('updateCheckBtn');
+    if (btn) btn.disabled = true;
+    setUpdateInfo('正在检查更新…');
+    appRequest('/app/update/check').then(function (info) {
+      updateState.info = info;
+      var install = $('updateInstallBtn');
+      var open = $('updateOpenBtn');
+      var notesBox = $('updateNotesBox');
+      var notes = $('updateNotes');
+      if (info.available) {
+        setUpdateInfo('发现新版本 ' + info.version + '（当前 ' + info.current + '）' +
+          (info.canInstall ? '' : '\n本平台需手动下载安装包更新。'));
+        if (install) install.hidden = !info.canInstall;
+        if (open) open.hidden = !!info.canInstall;
+        if (notes) notes.textContent = info.notes || '（没有更新说明）';
+        if (notesBox) { notesBox.hidden = false; notesBox.open = true; }
+      } else {
+        setUpdateInfo('已是最新版本（' + info.current + '）。');
+        if (install) install.hidden = true;
+        if (open) open.hidden = true;
+        if (notesBox) notesBox.hidden = true;
+      }
+    }).catch(function (e) {
+      setUpdateInfo('检查更新失败：' + e.message + '\n可以稍后重试，或前往项目主页下载。');
+      var open = $('updateOpenBtn');
+      if (open) open.hidden = false;
+    }).finally(function () {
+      if (btn) btn.disabled = false;
+    });
+  }
+
+  function installUpdate() {
+    var install = $('updateInstallBtn');
+    if (install) install.disabled = true;
+    setUpdateInfo('正在下载更新…');
+    appRequest('/app/update/install', { method: 'POST' }).then(function (st) {
+      renderUpdateProgress(st);
+      clearTimeout(updateState.timer);
+      updateState.timer = setTimeout(refreshUpdateStatus, 500);
+    }).catch(function (e) {
+      if (install) install.disabled = false;
+      setUpdateInfo('无法开始更新：' + e.message);
+    });
+  }
+
+  function initAboutAndShaders() {
+    var shaderSection = $('shaderSection');
+    if (shaderSection) shaderSection.hidden = !state.native.embedded;
+    var allBtn = $('shaderDownloadAllBtn');
+    if (allBtn) allBtn.addEventListener('click', function () { startShaderDownload('all'); });
+    var check = $('updateCheckBtn');
+    if (check) check.addEventListener('click', checkForUpdates);
+    var install = $('updateInstallBtn');
+    if (install) install.addEventListener('click', installUpdate);
+    var open = $('updateOpenBtn');
+    if (open) open.addEventListener('click', function () {
+      var url = (updateState.info && updateState.info.url) || (REPO_URL + '/releases/latest');
+      window.open(url, '_blank', 'noopener');
+    });
+    var repo = $('aboutRepoBtn');
+    if (repo) repo.addEventListener('click', function () { window.open(REPO_URL, '_blank', 'noopener'); });
+  }
+
   function initSync() {
     var nameInput = $('syncDeviceName');
     if (nameInput) {
@@ -4896,6 +5120,8 @@
   function setSettingsTab(tab) {
     var drawer = $('settingsDrawer');
     if (!drawer || !tab) return;
+    if (tab === 'playback') refreshShaderStatus();
+    if (tab === 'about') refreshUpdateStatus();
     if (tab === 'devices') {
       refreshSyncState();
       renderHardwareInfo();
@@ -6656,6 +6882,7 @@
     initStageAspect();
     initBackgroundPlay();
     initSync();
+    initAboutAndShaders();
     syncMuteUI();
     initSelectPickers();
     bindEvents();

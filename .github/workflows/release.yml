@@ -126,7 +126,16 @@ jobs:
           Copy-Item "$env:MPV_LIB_DIR/$env:MPV_DLL_NAME" src-tauri/libmpv/libmpv-2.dll -Force
       - name: Build installers
         working-directory: src-tauri
-        run: npx --yes @tauri-apps/cli@^2 build --bundles nsis,msi
+        shell: pwsh
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          # 有更新签名私钥时同时生成应用内更新用的 .sig
+          $extra = @()
+          if ($env:TAURI_SIGNING_PRIVATE_KEY) { $extra = @("--config", "tauri.updater.conf.json") }
+          npx --yes @tauri-apps/cli@^2 build --bundles nsis,msi @extra
+          if ($LASTEXITCODE -ne 0) { throw "tauri build failed" }
       - name: Collect installers
         shell: pwsh
         run: |
@@ -137,12 +146,16 @@ jobs:
           if (-not $setup -or -not $msi) { throw "Tauri installers not found" }
           Copy-Item $setup.FullName "dist/livehub-$tag-windows-x64-setup.exe"
           Copy-Item $msi.FullName "dist/livehub-$tag-windows-x64.msi"
+          if (Test-Path "$($setup.FullName).sig") {
+            Copy-Item "$($setup.FullName).sig" "dist/livehub-$tag-windows-x64-setup.exe.sig"
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: release-tauri-windows-x64
           path: |
             dist/*.exe
             dist/*.msi
+            dist/*.sig
 
   build-tauri-macos:
     name: Build macOS arm64 App (Tauri · DMG · embedded libmpv)
@@ -164,10 +177,27 @@ jobs:
           bash tools/bundle-macos-app.sh \
             src-tauri/target/release/bundle/macos/LiveHub.app \
             "dist/livehub-$TAG-macos-arm64.dmg"
+      - name: Pack and sign the in-app update archive
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            echo "No updater signing key; skipping update archive"
+            exit 0
+          fi
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          # 必须在打包 dylib 之后再压缩，更新包里才带 libmpv
+          ARCHIVE="dist/livehub-$TAG-macos-arm64.app.tar.gz"
+          tar -C src-tauri/target/release/bundle/macos -czf "$ARCHIVE" LiveHub.app
+          npx --yes @tauri-apps/cli@^2 signer sign "$ARCHIVE"
       - uses: actions/upload-artifact@v4
         with:
           name: release-tauri-macos-arm64
-          path: dist/*.dmg
+          path: |
+            dist/*.dmg
+            dist/*.app.tar.gz
+            dist/*.sig
 
   build-android:
     name: Build Android APKs (Phone + TV)
@@ -316,6 +346,10 @@ jobs:
         with:
           path: release-assets
           merge-multiple: true
+      - name: Generate latest.json for in-app updates
+        run: |
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          node tools/make-latest-json.js --tag "$TAG" --dir release-assets --repo "${{ github.repository }}"
       - name: Generate SHA256SUMS.txt
         run: |
           cd release-assets

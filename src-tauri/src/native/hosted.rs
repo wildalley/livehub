@@ -7,7 +7,7 @@ use std::sync::{mpsc, Arc};
 
 use livehub_player::cli::CliOptions;
 use livehub_player::hosted::{self, HostParent, HostedHooks, HostedPlayer};
-use livehub_player::profile::{default_shader_dirs, scan_shader_dirs};
+use livehub_player::profile::scan_shader_dirs;
 use livehub_player::stage::{stage_rect_from_value, StageRect};
 use serde_json::Value;
 use tauri::window::Color;
@@ -61,7 +61,7 @@ pub fn attach(window: &WebviewWindow, session: Arc<NativeSession>, verbose: bool
             verbose,
             ..CliOptions::default()
         };
-        let shader_map = scan_shader_dirs(&default_shader_dirs(&[]));
+        let shader_map = scan_shader_dirs(session.shader_dirs());
         let (events_tx, events_rx) = mpsc::channel();
         session.spawn_event_pump(events_rx);
         let for_player = session.clone();
