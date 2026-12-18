@@ -8,10 +8,11 @@
 #[cfg(desktop)]
 mod douyin;
 mod server;
+mod sync;
 #[cfg(all(target_os = "linux", desktop))]
 mod native;
 
-use tauri::{WebviewUrl, WebviewWindowBuilder};
+use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 
 /// 与 Node 版保持一致的首选端口；被占用时自动换成空闲端口。
 const WEB_PORT: u16 = 8095;
@@ -45,7 +46,10 @@ pub fn run() {
         .setup(move |app| {
             let web = tauri::async_runtime::block_on(server::bind(WEB_PORT))?;
             let web_port = web.local_addr()?.port();
-            let router = server::router();
+            // 多设备收藏同步：状态存应用数据目录；本地接口挂在回环服务上，局域网端口按需监听
+            let sync_hub = sync::SyncHub::load(app.path().app_data_dir().ok(), sync::LAN_PORT);
+            let router = server::router().merge(sync::local_router(sync_hub.clone()));
+            tauri::async_runtime::spawn(async move { sync_hub.start_if_needed().await });
             #[cfg(desktop)]
             let router = {
                 douyin_bridge.set_app(app.handle().clone());
