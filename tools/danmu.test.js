@@ -30,6 +30,7 @@ const {
   huyaDecodeDanmuFrame,
   huyaDecodeDanmuFrames,
   huyaParseDanmuChannelIds,
+  huyaParseSearch,
   douyinEncodePushFrame,
   douyinDecodePushFrame,
   douyinDecodeResponse,
@@ -818,4 +819,30 @@ test('虎牙实时超级弹幕按剩余时间到期，不根据金额重算', ()
   assert.ok(sc.expiresAt >= now + 7000 && sc.expiresAt <= Date.now() + 7000);
   assert.ok(parse(null).expiresAt >= now + 120000);
   assert.equal(parse(0), null);
+});
+
+test('huyaParseSearch reads game_-prefixed search docs and merges anchor and live-room groups', () => {
+  const payload = { response: {
+    1: { docs: [
+      { room_id: 660000, game_nick: '赛事', live_intro: '预告', game_avatarUrl180: 'https://a/avatar.jpg', gameLiveOn: true },
+      { room_id: 1, game_nick: '没开播', game_avatarUrl180: 'https://a/off.jpg', gameLiveOn: false }
+    ] },
+    1024: { docs: [{ game_id: 1, game_name: '英雄联盟' }] },
+    3: { docs: [
+      { room_id: 660000, game_nick: '赛事', game_introduction: '决赛', game_screenshot: '//shot/1.jpg',
+        game_imgUrl: 'https://a/avatar.jpg', gameName: '英雄联盟', game_total_count: 123 },
+      { room_id: 333003, game_nick: '姿态', game_introduction: '团播', game_screenshot: 'https://shot/2.jpg', game_total_count: 9 }
+    ] }
+  } };
+  const rooms = huyaParseSearch(payload);
+  assert.deepEqual(rooms.map(r => r.roomId), ['660000', '333003', '1']);
+  assert.equal(rooms[0].title, '预告');
+  assert.equal(rooms[0].anchor, '赛事');
+  assert.equal(rooms[0].cover, 'https://shot/1.jpg');
+  assert.equal(rooms[0].online, 123);
+  assert.equal(rooms[0].area, '英雄联盟');
+  assert.equal(rooms[1].cover, 'https://shot/2.jpg');
+  assert.equal(rooms[2].live, false);
+  assert.equal(rooms[2].cover, 'https://a/off.jpg');
+  assert.ok(rooms.every(r => !('_shot' in r)));
 });

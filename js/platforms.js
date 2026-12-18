@@ -976,7 +976,8 @@ var BiliAdapter = {
         area: room.area_name || room.parent_area_name || '',
         avatar: normalizeCoverUrl(anchor.face || ''),
         online: room.online != null ? room.online : '',
-        cover: normalizeCoverUrl(room.cover || room.keyframe || '')
+        cover: normalizeCoverUrl(room.cover || room.keyframe || ''),
+        isLive: room.live_status != null ? Number(room.live_status) === 1 : null
       };
     });
   },
@@ -1797,20 +1798,15 @@ var DouyuAdapter = {
   },
 
   fetchRoomMeta: function (roomId) {
-    var url = 'https://api.live.bilibili.com/xlive/web-room/v1/index/getInfoByRoom?room_id=' +
-      encodeURIComponent(roomId);
-    var headers = biliCookieHeaders(url, 'https://live.bilibili.com/');
-    return fetchJsonViaProxy(url, 'https://live.bilibili.com/', '', '', headers, 6000).then(function (j) {
-      var data = (j && j.data) || {};
-      var room = data.room_info || {};
-      var anchor = (data.anchor_info && data.anchor_info.base_info) || {};
+    return douyuFetchRoomInfo(roomId).then(function (room) {
       return {
-        title: room.title || '',
-        anchor: anchor.uname || '',
-        area: room.area_name || room.parent_area_name || '',
-        avatar: normalizeCoverUrl(anchor.face || ''),
+        title: room.roomName || '',
+        anchor: room.nickname || '',
+        area: room.categoryName || '',
+        avatar: room.avatar || '',
         online: room.online != null ? room.online : '',
-        cover: normalizeCoverUrl(room.cover || room.keyframe || '')
+        cover: '',
+        isLive: room.showStatus != null ? Number(room.showStatus) === 1 : null
       };
     });
   },
@@ -3376,17 +3372,24 @@ function huyaRoomFromApi(item) {
     : (item.roomid != null ? item.roomid : item.rid))));
   var roomId = String(rawId == null ? '' : rawId).replace(/[^\d]/g, '');
   if (!roomId) return null;
+  // 搜索接口的字段带 game_ 前缀：直播间组有 game_screenshot，主播组只有头像和 gameLiveOn
+  var avatar = item.avatar180 || item.avatar || item.avatarUrl || item.game_avatarUrl180 || item.game_imgUrl || '';
+  var live = item.liveStatus != null ? Number(item.liveStatus) === 1
+    : (item.gameLiveOn != null ? !!item.gameLiveOn : true);
+  var online = item.totalCount != null ? item.totalCount
+    : (item.online != null ? item.online
+    : (item.hot != null ? item.hot : (item.game_total_count != null ? item.game_total_count : '')));
   return {
     platform: 'huya',
     roomId: roomId,
-    title: stripHtmlText(item.roomName || item.introduction || item.title || item.name || ('直播间 ' + roomId)),
-    anchor: stripHtmlText(item.nick || item.nickname || item.nickName || item.anchor || item.userNick || ''),
+    title: stripHtmlText(item.roomName || item.introduction || item.title || item.name ||
+      item.game_roomName || item.game_introduction || item.live_intro || ('直播间 ' + roomId)),
+    anchor: stripHtmlText(item.nick || item.nickname || item.nickName || item.anchor || item.userNick || item.game_nick || ''),
     area: stripHtmlText(item.gameFullName || item.gameName || item.game_name || item.category || item.cateName || ''),
-    online: item.totalCount != null ? item.totalCount
-      : (item.online != null ? item.online : (item.hot != null ? item.hot : '')),
-    avatar: normalizeCoverUrl(item.avatar180 || item.avatar || item.avatarUrl || ''),
-    cover: normalizeCoverUrl(item.screenshot || item.cover || item.roomCover || item.avatar || ''),
-    live: item.liveStatus != null ? Number(item.liveStatus) === 1 : true
+    online: online,
+    avatar: normalizeCoverUrl(avatar),
+    cover: normalizeCoverUrl(item.screenshot || item.game_screenshot || item.cover || item.roomCover || avatar),
+    live: live
   };
 }
 
@@ -3430,11 +3433,26 @@ function huyaParseSearch(payload) {
   var rooms = [];
   docs.forEach(function (item) {
     var room = huyaRoomFromApi(item);
-    if (!room || seen[room.roomId]) return;
-    seen[room.roomId] = true;
-    rooms.push(room);
+    if (!room) return;
+    var prev = seen[room.roomId];
+    if (!prev) {
+      seen[room.roomId] = room;
+      room._shot = !!(item.screenshot || item.game_screenshot);
+      rooms.push(room);
+      return;
+    }
+    // 同一房间同时出现在“主播”和“直播间”两组：用直播截图和在线人数补全
+    if (!prev._shot && (item.screenshot || item.game_screenshot)) {
+      prev.cover = room.cover;
+      prev._shot = true;
+    }
+    if (/^直播间 \d+$/.test(prev.title) && !/^直播间 \d+$/.test(room.title)) prev.title = room.title;
+    ['anchor', 'area', 'avatar'].forEach(function (k) { if (!prev[k] && room[k]) prev[k] = room[k]; });
+    if ((prev.online === '' || prev.online == null) && room.online !== '') prev.online = room.online;
   });
-  return rooms;
+  rooms.forEach(function (room) { delete room._shot; });
+  // 正在直播的排前面
+  return rooms.filter(function (r) { return r.live; }).concat(rooms.filter(function (r) { return !r.live; }));
 }
 
 var HuyaAdapter = {
@@ -3486,20 +3504,21 @@ var HuyaAdapter = {
   },
 
   fetchRoomMeta: function (roomId) {
-    var url = 'https://api.live.bilibili.com/xlive/web-room/v1/index/getInfoByRoom?room_id=' +
-      encodeURIComponent(roomId);
-    var headers = biliCookieHeaders(url, 'https://live.bilibili.com/');
-    return fetchJsonViaProxy(url, 'https://live.bilibili.com/', '', '', headers, 6000).then(function (j) {
-      var data = (j && j.data) || {};
-      var room = data.room_info || {};
-      var anchor = (data.anchor_info && data.anchor_info.base_info) || {};
+    var url = HUYA_PROFILE_URL + encodeURIComponent(roomId) + '&_=' + Date.now();
+    return huyaFetchText(url, 'https://www.huya.com/', 2).then(function (text) {
+      var json = JSON.parse(text);
+      var profile = (json && json.data) || {};
+      var live = profile.liveData || {};
+      var info = (profile.profileInfo) || {};
+      var status = profile.realLiveStatus || profile.liveStatus || live.realLiveStatus || live.liveStatus || '';
       return {
-        title: room.title || '',
-        anchor: anchor.uname || '',
-        area: room.area_name || room.parent_area_name || '',
-        avatar: normalizeCoverUrl(anchor.face || ''),
-        online: room.online != null ? room.online : '',
-        cover: normalizeCoverUrl(room.cover || room.keyframe || '')
+        title: live.introduction || live.roomName || '',
+        anchor: info.nick || live.nick || '',
+        area: live.cateName || '',
+        avatar: normalizeCoverUrl(info.avatar180 || info.avatar || live.avatar180 || ''),
+        online: live.totalCount != null ? live.totalCount : (live.attendeeCount != null ? live.attendeeCount : ''),
+        cover: normalizeCoverUrl(live.screenshot || ''),
+        isLive: huyaStatusIsLive(status) ? true : (huyaStatusIsOffline(status) ? false : null)
       };
     });
   },
@@ -4357,6 +4376,20 @@ var DouyinAdapter = {
     });
   },
 
+  fetchRoomMeta: function (roomId) {
+    return this.resolveStream(roomId).then(function (info) {
+      return {
+        title: info.title || '',
+        anchor: info.anchor || '',
+        area: info.area || '',
+        avatar: info.avatar || '',
+        online: info.online != null ? info.online : '',
+        cover: '',
+        isLive: info.isLive != null ? !!info.isLive : null
+      };
+    });
+  },
+
   createDanmuClient: function (roomId, onDanmu, onStatus) {
     if (typeof window !== 'undefined' && window.LiveHubFullscreen && /^\d{1,15}$/.test(roomId)) {
       return androidDouyinChat(roomId, onDanmu, onStatus);
@@ -5040,6 +5073,7 @@ if (typeof module !== 'undefined' && module.exports) {
     huyaDecodeDanmuFrames: huyaDecodeDanmuFrames,
     huyaDecodeDanmuFrame: huyaDecodeDanmuFrame,
     huyaParseDanmuChannelIds: huyaParseDanmuChannelIds,
+    huyaParseSearch: huyaParseSearch,
     douyinEncodePushFrame: douyinEncodePushFrame,
     douyinDecodePushFrame: douyinDecodePushFrame,
     douyinDecodeResponse: douyinDecodeResponse,
