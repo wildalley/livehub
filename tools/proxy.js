@@ -259,6 +259,53 @@ function handleBiliQr(req, res, u) {
   return false;
 }
 
+/* 与应用内 /douyin-room 一样，只读取指定房间在公开页面预载的数据。 */
+function douyinRoomFromPage(page, id) {
+  for (const chunk of page.split('self.__pace_f.push(').slice(1)) {
+    const end = chunk.indexOf('</script>');
+    if (end < 0) continue;
+    const raw = chunk.slice(0, end);
+    if (!raw.includes('roomStore')) continue;
+    try {
+      const packet = JSON.parse(raw.slice(0, raw.lastIndexOf(')')));
+      const tree = JSON.parse(packet[1].slice(packet[1].indexOf(':') + 1));
+      const info = tree[3].state.roomStore.roomInfo;
+      const room = info.room;
+      if (info.web_rid !== id || room.status == null) continue;
+      return {
+        id_str: room.id_str, status: room.status, title: room.title,
+        user_count_str: room.user_count_str,
+        owner: { nickname: room.owner?.nickname, avatar_thumb: room.owner?.avatar_thumb }
+      };
+    } catch (_) { /* 非房间数据 */ }
+  }
+  return null;
+}
+
+async function douyinPublicRoom(id) {
+  const home = 'https://live.douyin.com/';
+  const headers = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36' };
+  const signal = AbortSignal.timeout(8000);
+  const first = await fetch(home, { headers, signal, redirect: 'manual' });
+  const values = first.headers.getSetCookie ? first.headers.getSetCookie()
+    : (first.headers.get('set-cookie') || '').split(/,\s*(?=[\w-]+=)/);
+  const cookies = values.map(value => value.split(';')[0])
+    .filter(value => /^(ttwid|UIFID_TEMP)=/.test(value)).join('; ');
+  if (first.body) await first.body.cancel();
+  const response = await fetch(home + id, {
+    headers: { ...headers, Referer: home, Cookie: cookies }, signal, redirect: 'manual'
+  });
+  if (!response.ok || !response.body) return null;
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of response.body) {
+    size += chunk.length;
+    if (size > 6 * 1024 * 1024) return null;
+    chunks.push(chunk);
+  }
+  return douyinRoomFromPage(Buffer.concat(chunks).toString('utf8'), id);
+}
+
 /* ---------------- HTTP 转发 ---------------- */
 function handleProxy(req, res, targetUrl) {
   let u;
@@ -613,6 +660,14 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  const douyinRoom = /^\/douyin-room\/(\d{1,15})$/.exec(u.pathname);
+  if (req.method === 'GET' && douyinRoom) {
+    douyinPublicRoom(douyinRoom[1])
+      .then(room => sendProxyJson(res, room ? 200 : 404, { room }))
+      .catch(() => sendProxyJson(res, 502, { error: '公开直播页不可用' }));
+    return;
+  }
+
   if (u.pathname === '/proxy') {
     const target = u.searchParams.get('url');
     if (!target) {
@@ -693,6 +748,7 @@ if (require.main === module) {
 
 module.exports = {
   server,
+  douyinRoomFromPage,
   stripConflictingHeaders,
   setCorsHeaders,
   extractBiliCookiesFromPoll,

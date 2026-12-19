@@ -29,7 +29,7 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="css/app.css?v=20261218-63" />
+  <link rel="stylesheet" href="css/app.css?v=20261219-64" />
 </head>
 <body>
   <svg xmlns="http://www.w3.org/2000/svg" class="icon-sprite" aria-hidden="true">
@@ -203,19 +203,21 @@
         <!-- 收藏页 -->
         <section id="favoritesView" class="view view-favorites" data-view="favorites" hidden>
           <div class="view-head">
-            <div class="view-head-copy">
-              <h1>收藏</h1>
-              <p class="view-subtitle">正在直播的排在最前，点卡片直接进入直播间</p>
-            </div>
+            <h1>收藏</h1>
+            <p id="favCount" class="count-pill" role="status">0 个房间</p>
             <div class="view-head-actions">
-              <span id="favCount" class="count-pill">0 个房间</span>
+              <button type="button" id="favLiveOnly" class="ghost-btn small" aria-pressed="false">只看直播</button>
               <button type="button" id="refreshFavBtn" class="ghost-btn small" title="重新查询开播状态">
-                <svg class="icon" aria-hidden="true"><use href="#i-refresh"></use></svg><span>刷新状态</span>
+                <svg class="icon" aria-hidden="true"><use href="#i-refresh"></use></svg><span id="favRefreshLabel">刷新状态</span>
               </button>
             </div>
           </div>
           <div id="homeFavPreview" class="fav-avatar-strip" aria-label="收藏主播头像快捷栏" hidden></div>
           <div id="favList" class="live-grid"></div>
+          <div id="favLiveEmpty" class="empty-state" hidden>
+            <p id="favLiveEmptyText"></p>
+            <button type="button" id="showAllFavs" class="ghost-btn small">查看全部收藏</button>
+          </div>
         </section>
 
         <!-- 最近观看页（独立页面） -->
@@ -1004,10 +1006,10 @@
   <script src="js/flv-1.6.2.min.js"></script>
   <script src="js/hls-1.5.13.min.js"></script>
   <script src="js/qr.js?v=20261217-40"></script>
-  <script src="js/platforms.js?v=20261218-58"></script>
+  <script src="js/platforms.js?v=20261219-59"></script>
   <script src="js/danmu.js?v=20261217-40"></script>
   <script src="js/mobile-renderer.js?v=20261218-52"></script>
   <script src="js/player.js?v=20261218-52"></script>
-  <script src="js/app.js?v=20261218-66"></script>
+  <script src="js/app.js?v=20261219-67"></script>
 </body>
 </html>

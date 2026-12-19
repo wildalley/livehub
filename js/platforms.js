@@ -530,12 +530,14 @@ function parseRoomInput(platform, raw) {
 }
 
 /* ---------------- 选台 / 搜索通用请求 ---------------- */
-function fetchJsonViaProxy(url, referer, origin, userAgent, extraHeaders, timeoutMs) {
+function fetchJsonViaProxy(url, referer, origin, userAgent, extraHeaders, timeoutMs, signal) {
   var target = proxied(url, referer, origin, userAgent);
   var options = { cache: 'no-store' };
   if (extraHeaders) options.headers = extraHeaders;
   var timer = null;
-  if (typeof AbortController !== 'undefined') {
+  if (signal) {
+    options.signal = signal;
+  } else if (typeof AbortController !== 'undefined') {
     var controller = new AbortController();
     options.signal = controller.signal;
     timer = setTimeout(function () { controller.abort(); }, parseInt(timeoutMs, 10) || 12000);
@@ -962,24 +964,34 @@ var BiliAdapter = {
     });
   },
 
-  fetchRoomMeta: function (roomId) {
-    var url = 'https://api.live.bilibili.com/xlive/web-room/v1/index/getInfoByRoom?room_id=' +
-      encodeURIComponent(roomId);
-    var headers = biliCookieHeaders(url, 'https://live.bilibili.com/');
-    return fetchJsonViaProxy(url, 'https://live.bilibili.com/', '', '', headers, 6000).then(function (j) {
-      var data = (j && j.data) || {};
-      var room = data.room_info || {};
-      var anchor = (data.anchor_info && data.anchor_info.base_info) || {};
-      return {
-        title: room.title || '',
-        anchor: anchor.uname || '',
-        area: room.area_name || room.parent_area_name || '',
-        avatar: normalizeCoverUrl(anchor.face || ''),
-        online: room.online != null ? room.online : '',
-        cover: normalizeCoverUrl(room.cover || room.keyframe || ''),
-        isLive: room.live_status != null ? Number(room.live_status) === 1 : null
-      };
-    });
+  fetchRoomMeta: async function (roomId, signal) {
+    async function request(path) {
+      var url = 'https://api.live.bilibili.com/' + path + '?room_id=' + encodeURIComponent(roomId);
+      var referer = 'https://live.bilibili.com/';
+      var j = await fetchJsonViaProxy(url, referer, '', '', biliCookieHeaders(url, referer), 6000, signal);
+      return j && (j.code == null || Number(j.code) === 0) && j.data || {};
+    }
+    var data = {};
+    try {
+      data = await request('xlive/web-room/v1/index/getInfoByRoom');
+    } catch (e) {
+      if (signal && signal.aborted) throw e;
+    }
+    var room = data.room_info || data;
+    var anchor = (data.anchor_info && data.anchor_info.base_info) || {};
+    // 游客请求综合信息可能只返回 -352，此时使用基础房间信息。
+    if (!/^[012]$/.test(room.live_status)) {
+      room = Object.assign({}, room, await request('room/v1/Room/get_info'));
+    }
+    return {
+      title: room.title || '',
+      anchor: anchor.uname || '',
+      area: room.area_name || room.parent_area_name || '',
+      avatar: normalizeCoverUrl(anchor.face || ''),
+      online: room.online != null ? room.online : '',
+      cover: normalizeCoverUrl(room.cover || room.user_cover || room.keyframe || ''),
+      isLive: /^[012]$/.test(room.live_status) ? Number(room.live_status) === 1 : null
+    };
   },
 
   createDanmuClient: function (roomId, onDanmu, onStatus) {
@@ -1602,9 +1614,9 @@ function douyuExtractStream(payload, roomId, meta, requestedQuality) {
   };
 }
 
-function douyuFetchRoomInfo(roomId) {
+function douyuFetchRoomInfo(roomId, signal) {
   var betardUrl = 'https://www.douyu.com/betard/' + encodeURIComponent(roomId);
-  return fetch(proxied(betardUrl, 'https://www.douyu.com/'), { cache: 'no-store' })
+  return fetch(proxied(betardUrl, 'https://www.douyu.com/'), { cache: 'no-store', signal: signal })
     .then(function (r) {
       if (r && r.ok === false) throw new Error('斗鱼房间接口 HTTP ' + r.status);
       return r.json();
@@ -1621,12 +1633,13 @@ function douyuFetchRoomInfo(roomId) {
         online: (room.room_biz_all && room.room_biz_all.hot != null) ? room.room_biz_all.hot
           : (room.online != null ? room.online : (room.hn != null ? room.hn : '')),
         roomPlan: room.roomPlan || room.room_plan || {},
-        showStatus: room.show_status != null ? room.show_status : room.showStatus
+        showStatus: room.show_status != null ? room.show_status : (room.showStatus != null ? room.showStatus : room.isLive)
       };
     })
-    .catch(function () {
+    .catch(function (err) {
+      if (signal && signal.aborted) throw err;
       var infoUrl = 'https://m.douyu.com/api/room/baseinfo?roomId=' + encodeURIComponent(roomId);
-      return fetch(proxied(infoUrl, 'https://www.douyu.com/'), { cache: 'no-store' })
+      return fetch(proxied(infoUrl, 'https://www.douyu.com/'), { cache: 'no-store', signal: signal })
         .then(function (r) {
           if (r && r.ok === false) throw new Error('斗鱼备用房间接口 HTTP ' + r.status);
           return r.json();
@@ -1643,7 +1656,7 @@ function douyuFetchRoomInfo(roomId) {
             avatar: normalizeCoverUrl(room.avatar_mid || room.avatar_small || room.avatar || room.owner_avatar || ''),
             online: room.hn != null ? room.hn : (room.online != null ? room.online : (room.hot != null ? room.hot : '')),
             roomPlan: room.roomPlan || room.room_plan || {},
-            showStatus: room.show_status != null ? room.show_status : room.showStatus
+            showStatus: room.show_status != null ? room.show_status : (room.showStatus != null ? room.showStatus : room.isLive)
           };
         });
     });
@@ -1797,8 +1810,8 @@ var DouyuAdapter = {
     });
   },
 
-  fetchRoomMeta: function (roomId) {
-    return douyuFetchRoomInfo(roomId).then(function (room) {
+  fetchRoomMeta: function (roomId, signal) {
+    return douyuFetchRoomInfo(roomId, signal).then(function (room) {
       return {
         title: room.roomName || '',
         anchor: room.nickname || '',
@@ -1806,7 +1819,8 @@ var DouyuAdapter = {
         avatar: room.avatar || '',
         online: room.online != null ? room.online : '',
         cover: '',
-        isLive: room.showStatus != null ? Number(room.showStatus) === 1 : null
+        isLive: typeof room.showStatus === 'boolean' ? room.showStatus
+          : (/^[01]$/.test(room.showStatus) ? Number(room.showStatus) === 1 : null)
       };
     });
   },
@@ -3273,13 +3287,13 @@ function extractHuyaPageStreams(html, nowMs, viewerUid, requestedQuality, option
   };
 }
 
-function huyaFetchText(url, referer, attempts, userAgent) {
+function huyaFetchText(url, referer, attempts, userAgent, signal) {
   var total = attempts || 3;
   function delay(ms) {
     return new Promise(function (resolve) { setTimeout(resolve, ms); });
   }
   function once(left) {
-    return fetch(proxied(url, referer, '', userAgent), { cache: 'no-store' }).then(function (r) {
+    return fetch(proxied(url, referer, '', userAgent), { cache: 'no-store', signal: signal }).then(function (r) {
       return r.text().then(function (text) {
         if (!r.ok) {
           var brief = String(text || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
@@ -3290,7 +3304,7 @@ function huyaFetchText(url, referer, attempts, userAgent) {
         return text;
       });
     }).catch(function (err) {
-      if (left <= 1 || err.retryable === false) throw err;
+      if (left <= 1 || err.retryable === false || (signal && signal.aborted)) throw err;
       return delay(250 * (total - left + 1)).then(function () { return once(left - 1); });
     });
   }
@@ -3503,14 +3517,16 @@ var HuyaAdapter = {
     huyaResetViewerIdentity();
   },
 
-  fetchRoomMeta: function (roomId) {
+  fetchRoomMeta: function (roomId, signal) {
     var url = HUYA_PROFILE_URL + encodeURIComponent(roomId) + '&_=' + Date.now();
-    return huyaFetchText(url, 'https://www.huya.com/', 2).then(function (text) {
+    return huyaFetchText(url, 'https://www.huya.com/', 2, '', signal).then(function (text) {
       var json = JSON.parse(text);
       var profile = (json && json.data) || {};
       var live = profile.liveData || {};
       var info = (profile.profileInfo) || {};
-      var status = profile.realLiveStatus || profile.liveStatus || live.realLiveStatus || live.liveStatus || '';
+      // 0 和 false 也是明确的未开播标记，不能用 || 跳过。
+      var status = [profile.realLiveStatus, profile.liveStatus, live.realLiveStatus, live.liveStatus]
+        .find(function (v) { return huyaStatusIsLive(v) || huyaStatusIsOffline(v); });
       return {
         title: live.introduction || live.roomName || '',
         anchor: info.nick || live.nick || '',
@@ -4225,9 +4241,9 @@ function extractDouyinStreams(payload, roomId, requestedQuality) {
     anchor: owner.nickname || '',
     area: data.room_category || data.category || '',
     avatar: normalizeCoverUrl(ownerAvatars[0] || ''),
-    online: stats.user_count_str != null ? stats.user_count_str
+    online: data.user_count_str || (stats.user_count_str != null ? stats.user_count_str
       : (stats.total_user != null ? stats.total_user
-      : (stats.user_count != null ? stats.user_count : (data.user_count != null ? data.user_count : ''))),
+      : (stats.user_count != null ? stats.user_count : (data.user_count != null ? data.user_count : '')))),
     quality: -1,
     selectedQuality: selectedKey,
     qualities: qualities,
@@ -4317,7 +4333,7 @@ var DouyinAdapter = {
     // 网页直播间号和长数字房间 ID 使用不同参数。兼容直接输入旧版房间号。
     function requestRoom(key) {
       var endpoint = url + '&' + key + '=' + encodeURIComponent(roomId);
-      return fetch(proxied(endpoint, 'https://live.douyin.com/')).then(function (r) {
+      return fetch(proxied(endpoint, 'https://live.douyin.com/'), { cache: 'no-store', signal: opts.signal }).then(function (r) {
         if (r && r.ok === false) throw new Error('抖音取流接口 HTTP ' + r.status);
         return r.json().catch(function (err) {
           if (err.name !== 'SyntaxError') throw err;
@@ -4328,11 +4344,15 @@ var DouyinAdapter = {
     }
     var longId = /^\d{16,}$/.test(roomId);
     var base = getProxyBase();
-    var response = !longId && base && typeof window !== 'undefined' && window.LiveHubFullscreen
-      ? fetch(base + '/douyin-room/' + encodeURIComponent(roomId), { cache: 'no-store' })
+    var usePublicPage = opts.metadataOnly || (typeof window !== 'undefined' && window.LiveHubFullscreen);
+    var response = !longId && base && usePublicPage
+      ? fetch(base + '/douyin-room/' + encodeURIComponent(roomId), { cache: 'no-store', signal: opts.signal })
           .then(function (r) { if (!r.ok) throw new Error('公开直播页不可用'); return r.json(); })
           .then(function (data) { return { status_code: 0, data: data }; })
-          .catch(function () { return requestRoom('web_rid'); })
+          .catch(function (err) {
+            if (opts.signal && opts.signal.aborted) throw err;
+            return requestRoom('web_rid');
+          })
       : requestRoom(longId ? 'room_id' : 'web_rid');
     return response.then(function (j) {
       if (j && j.status_code !== 0) {
@@ -4376,8 +4396,8 @@ var DouyinAdapter = {
     });
   },
 
-  fetchRoomMeta: function (roomId) {
-    return this.resolveStream(roomId).then(function (info) {
+  fetchRoomMeta: function (roomId, signal) {
+    return this.resolveStream(roomId, { signal: signal, metadataOnly: true }).then(function (info) {
       return {
         title: info.title || '',
         anchor: info.anchor || '',
@@ -4385,7 +4405,7 @@ var DouyinAdapter = {
         avatar: info.avatar || '',
         online: info.online != null ? info.online : '',
         cover: '',
-        isLive: info.isLive != null ? !!info.isLive : null
+        isLive: info.isLive ? true : (/^(0|4)$/.test(info.liveStatus) ? false : null)
       };
     });
   },

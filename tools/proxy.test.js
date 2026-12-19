@@ -37,3 +37,15 @@ test('buildWsFrame and parseWsFrame round-trip fragmented and large payloads', (
   assert.equal(largeParsed.opcode, 2);
   assert.equal(largeParsed.payload.length, 70000);
 });
+
+test('Douyin favorite status comes only from the requested public room, including offline rooms', () => {
+  const { douyinRoomFromPage } = require('./proxy');
+  const roomInfo = { web_rid: '42', room: { status: 4, owner: { nickname: '青禾' } } };
+  const state = [null, null, null, { state: { roomStore: { roomInfo } } }];
+  const packet = JSON.stringify([1, 'd:' + JSON.stringify(state)]);
+  const page = 'self.__pace_f.push(bad)</script><script>self.__pace_f.push(' + packet + ')</script>';
+  assert.equal(douyinRoomFromPage(page, '43'), null);
+  const room = douyinRoomFromPage(page, '42');
+  assert.equal(room.status, 4);
+  assert.equal(room.owner.nickname, '青禾');
+});

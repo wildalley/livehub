@@ -1181,9 +1181,10 @@ body.route-watch .view-stack {
 }
 .fav-avatar-chip {
   flex: 0 0 76px;
+  min-width: 0;
   height: auto;
   flex-direction: column;
-  gap: 7px;
+  gap: 6px;
   padding: 8px 4px;
   border-radius: 10px;
   border: 0;
@@ -3535,24 +3536,80 @@ html.android-player .sc-marquee { bottom: calc(var(--lane, 0) * 32px); height: 2
 .room-actions { display: flex; align-items: center; gap: 6px; }
 
 /* ---------- 收藏开播状态 ---------- */
+.view-favorites .view-head {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 6px 16px;
+  margin-bottom: 14px;
+}
+#favCount { color: var(--text-2); }
+#favLiveOnly::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  border: 1.5px solid currentColor;
+}
+#favLiveOnly[aria-pressed="true"] {
+  color: var(--text);
+  border-color: var(--red-border);
+  background: var(--red-soft);
+}
+#favLiveOnly[aria-pressed="true"]::before { background: var(--live); border-color: var(--live); }
+#refreshFavBtn { min-width: 98px; }
+@media (prefers-reduced-motion: no-preference) {
+  #refreshFavBtn:disabled .icon { animation: spin 1s linear infinite; }
+}
+#favList .live-card-meta { gap: 7px; color: var(--text-2); }
+#favList .platform-pill { padding: 1px 5px; color: var(--text-2); }
+#favList .online-pill::before { display: none; }
+#favList .live-card-area-tag { margin-left: auto; }
+#favList .live-card-title { min-height: 0; -webkit-line-clamp: 1; }
 .live-state-chip {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 2px 7px;
+  padding: 3px 8px;
   border-radius: 5px;
-  background: rgba(8, 8, 10, 0.74);
-  color: #d6d8de;
-  font-size: 11px;
+  background: rgba(8, 8, 10, 0.8);
+  color: #ecedf0;
+  font-size: 12px;
   font-weight: 650;
-  line-height: 1.45;
+  line-height: 1.4;
+  white-space: nowrap;
 }
-.live-state-chip.is-live { color: #fff; background: var(--live); }
-.live-state-chip.is-live .live-dot { width: 6px; height: 6px; background: #fff; animation: none; }
+.fav-avatar-chip .live-state-chip {
+  position: relative;
+  margin-top: -17px;
+  padding: 1px 6px;
+  font-size: 11px;
+  border-radius: 6px;
+  color: var(--text-2);
+  background: var(--surface-2);
+  box-shadow: 0 0 0 2px var(--bg);
+}
+.is-live .live-state-chip { color: #fff; background: #ce233c; }
+.live-card.is-live .live-state-chip::before {
+  content: "";
+  width: 2px;
+  height: 11px;
+  margin: 0 4px;
+  background: currentColor;
+  box-shadow: -4px 2px 0 -0.2px, 4px 1px 0 -0.2px;
+  clip-path: inset(0 -4px);
+}
 .live-card.is-offline .live-card-media img { filter: grayscale(0.85) brightness(0.7); }
 .live-card.is-offline .live-card-title { color: var(--text-2); }
 .fav-avatar-chip.is-live .fav-avatar-ring { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--live); }
 .fav-avatar-chip.is-offline .fav-avatar-ring { filter: grayscale(0.9); opacity: 0.65; }
+@media (max-width: 640px) {
+  .view-favorites .view-head { grid-template-columns: 1fr auto; margin-bottom: 10px; }
+  #favCount { grid-area: 2 / 1 / 3 / -1; }
+  .view-favorites .view-head-actions button { min-height: 34px; }
+  .fav-avatar-strip { margin-bottom: 14px; padding-bottom: 10px; }
+}
+html[data-ui-mode="tv"] .live-card .live-state-chip { font-size: 15px; }
 
 /* ---------- 快捷键说明 ---------- */
 .shortcut-list { margin: 0; display: grid; gap: 6px; }

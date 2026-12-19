@@ -646,3 +646,59 @@ test('Android resolves a public Douyin web room via the local service', async ()
     else global.window = prev;
   }
 });
+
+test('Bilibili favorites fall back to basic room info for guest responses without status', async t => {
+  const urls = [];
+  const controller = new AbortController();
+  t.mock.method(global, 'fetch', async (url, options) => {
+    urls.push(url);
+    assert.equal(options.signal, controller.signal);
+    const payload = urls.length === 1 ? { code: -352 } : {
+      code: 0, data: { live_status: '1', title: '今晚直播', online: 2300, user_cover: '//example.com/a.jpg' }
+    };
+    return { ok: true, json: async () => payload };
+  });
+  const meta = await PlatformAdapter.get('bilibili').fetchRoomMeta('42', controller.signal);
+  assert.equal(urls.length, 2);
+  assert.match(urls[1], /Room\/get_info\?room_id=42/);
+  assert.equal(meta.isLive, true);
+  assert.equal(meta.online, 2300);
+  assert.equal(meta.cover, 'https://example.com/a.jpg');
+});
+
+test('favorite metadata keeps explicit offline flags and distinguishes unavailable status', async t => {
+  let payload;
+  t.mock.method(global, 'fetch', async () => ({
+    ok: true, json: async () => payload, text: async () => JSON.stringify(payload)
+  }));
+  for (const [name, response, expected] of [
+    ['bilibili', { data: { room_info: { live_status: 2 } } }, false],
+    ['bilibili', { code: -352 }, null],
+    ['douyu', { room: { room_id: 42, show_status: '0' } }, false],
+    ['douyu', { room: { room_id: 42, isLive: 1 } }, true],
+    ['douyu', { room: { room_id: 42, isLive: false } }, false],
+    ['douyu', { room: { room_id: 42, show_status: '' } }, null],
+    ['huya', { data: { realLiveStatus: 0, liveStatus: 'ON' } }, false],
+    ['huya', { data: { liveData: { liveStatus: false } } }, false],
+    ['huya', { data: { liveStatus: 'UNKNOWN' } }, null],
+    ['douyin', { status_code: 0, data: { room: { status: 4 } } }, false],
+    ['douyin', { status_code: 0, data: { room: {} } }, null]
+  ]) {
+    payload = response;
+    const meta = await PlatformAdapter.get(name).fetchRoomMeta('42');
+    assert.equal(meta.isLive, expected, name);
+  }
+});
+
+test('aborting a favorite lookup stops retries and fallback requests on all platforms', async t => {
+  const controller = new AbortController();
+  controller.abort();
+  const fetch = t.mock.method(global, 'fetch', async (_url, options) => {
+    assert.equal(options.signal, controller.signal);
+    options.signal.throwIfAborted();
+  });
+  for (const name of ['bilibili', 'douyu', 'huya', 'douyin']) {
+    await assert.rejects(PlatformAdapter.get(name).fetchRoomMeta('42', controller.signal), /abort/i);
+  }
+  assert.equal(fetch.mock.callCount(), 4);
+});

@@ -13,7 +13,7 @@ fn room_from_page(page: &str, id: &str) -> Option<Value> {
         let Some((raw, _)) = chunk.split_once("</script>") else {
             continue;
         };
-        if !raw.contains("stream_url") {
+        if !raw.contains("roomStore") {
             continue;
         }
         let Some(end) = raw.rfind(')') else { continue };
@@ -28,7 +28,10 @@ fn room_from_page(page: &str, id: &str) -> Option<Value> {
         };
         let info = &tree[3]["state"]["roomStore"]["roomInfo"];
         let room = &info["room"];
-        if info["web_rid"] == id && room["stream_url"].is_object() {
+        // 未开播的房间可能只有状态，没有任何播放地址。
+        let offline = matches!(room["status"].as_i64(), Some(0 | 4))
+            || matches!(room["status"].as_str(), Some("0" | "4"));
+        if info["web_rid"] == id && (room["stream_url"].is_object() || offline) {
             return Some(json!({
                 "id_str": room["id_str"], "title": room["title"], "status": room["status"],
                 "stream_url": room["stream_url"], "user_count_str": room["user_count_str"],
@@ -101,5 +104,14 @@ mod tests {
         );
         assert!(room_from_page(&page, "41").is_none());
         assert_eq!(room_from_page(&page, "42").unwrap()["status"], 2);
+    }
+
+    #[test]
+    fn offline_room_does_not_require_a_stream() {
+        let info = json!({"web_rid":"42","room":{"status":4}});
+        let tree = json!([null,null,null,{"state":{"roomStore":{"roomInfo":info}}}]);
+        let packet = json!([1, format!("d:{tree}")]);
+        let page = format!("self.__pace_f.push({packet})</script>");
+        assert_eq!(room_from_page(&page, "42").unwrap()["status"], 4);
     }
 }

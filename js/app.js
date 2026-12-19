@@ -1028,9 +1028,8 @@
     });
   }
 
-  function syncCardFavButton(btn, platform, roomId) {
+  function syncCardFavButton(btn, active) {
     if (!btn) return;
-    var active = isFav(platform, roomId);
     btn.classList.toggle('is-fav', active);
     btn.title = active ? '取消收藏' : '收藏';
     btn.setAttribute('aria-label', active ? '取消收藏' : '收藏直播间');
@@ -1136,152 +1135,208 @@
     if (changed) {
       saveFavs(favs);
       if (state.route === 'favorites') {
-        renderFavPreview(favs);
         renderFavList(favs);
       }
     }
   }
 
-  /* 收藏开播状态：进入收藏页时并发查询（3 路），2 分钟内复用结果 */
+  /* 收藏开播状态只保留在本机内存。undefined 等待查询，null 表示平台未给出可信结果。 */
   var FAV_LIVE_TTL = 120000;
   var favLiveLoading = false;
+  var favLiveOnly = false;
+  var favRows = new Map();
 
   function favLiveOf(f) {
-    var entry = state.favLive[f.platform + ':' + f.roomId];
-    return entry ? entry.live : undefined;
+    var entry = state.favLive[favKey(f)];
+    return entry && entry.live;
   }
 
   function sortFavsByLive(favs) {
-    var rank = function (f) {
+    function rank(f) {
       var live = favLiveOf(f);
       return live === true ? 0 : (live === false ? 2 : 1);
-    };
-    return favs.map(function (f, i) { return { f: f, i: i }; }).sort(function (a, b) {
-      return (rank(a.f) - rank(b.f)) || (a.i - b.i);
-    }).map(function (x) { return x.f; });
+    }
+    return favs.slice().sort(function (a, b) { return rank(a) - rank(b); });
   }
 
-  function syncFavLiveCount(favs) {
-    var liveCount = favs.filter(function (f) { return favLiveOf(f) === true; }).length;
-    setText('favCount', favs.length + ' 个房间' + (liveCount ? ' · ' + liveCount + ' 个在播' : ''));
+  function syncLiveLabel(el, live) {
+    el.classList.toggle('is-live', live === true);
+    el.classList.toggle('is-offline', live === false);
+    el.querySelector('.live-state-chip').textContent = live === true ? '直播中'
+      : live === false ? '未开播' : live === null ? '状态未知' : '查询中';
   }
 
-  function refreshFavLiveStatus(force) {
-    if (favLiveLoading || !window.PlatformAdapter) return;
+  function updateFavRow(key) {
+    var row = favRows.get(key);
+    if (!row) return;
+    var entry = state.favLive[key];
+    var live = entry && entry.live;
+    syncLiveLabel(row.card, live);
+    syncLiveLabel(row.avatar, live);
+    var online = row.card.querySelector('.online-pill');
+    row.room.online = live === true && entry.online != null ? entry.online : '';
+    online.textContent = formatOnline(row.room.online);
+    online.hidden = !online.textContent;
+  }
+
+  function syncFavFilter() {
+    var total = favRows.size;
+    if (!total) favLiveOnly = false;
+    var liveCount = 0, unknown = 0, pending = 0, visible = 0;
+    favRows.forEach(function (row, key) {
+      var entry = state.favLive[key];
+      if (!entry) pending++;
+      else if (entry.live === null) unknown++;
+      else if (entry.live) liveCount++;
+      var hide = favLiveOnly && !(entry && entry.live);
+      var hideAvatar = hide || visible >= 20;
+      if (row.card.hidden !== hide) row.card.hidden = hide;
+      if (row.avatar.hidden !== hideAvatar) row.avatar.hidden = hideAvatar;
+      if (!hide) visible++;
+    });
+    homeFavPreview.hidden = !visible;
+    $('favLiveOnly').setAttribute('aria-pressed', String(favLiveOnly));
+    $('favLiveOnly').hidden = !total;
+    $('refreshFavBtn').hidden = !total;
+    $('refreshFavBtn').disabled = favLiveLoading;
+    setMetric('favRefreshLabel', favLiveLoading ? '刷新中' : '刷新状态');
+    var summary = total + ' 个房间';
+    if (total) summary += ' · ' + liveCount + ' 个在播';
+    if (pending) summary += ' · ' + pending + ' 个查询中';
+    else if (unknown) summary += ' · ' + unknown + ' 个未知';
+    setMetric('favCount', summary);
+    $('favLiveEmpty').hidden = !favLiveOnly || liveCount > 0;
+    if (favLiveOnly && !liveCount) {
+      setMetric('favLiveEmptyText', pending || favLiveLoading ? '正在查询开播状态…'
+        : unknown ? '暂未查到直播，部分房间状态未知，可刷新重试' : '收藏的主播暂时都没开播');
+    }
+  }
+
+  async function fetchFavMeta(f) {
+    var adapter = window.PlatformAdapter && window.PlatformAdapter.get(f.platform);
+    if (!adapter || !adapter.fetchRoomMeta) return null;
+    var controller = new AbortController();
+    var timer = setTimeout(function () { controller.abort(); }, 10000);
+    try {
+      return await adapter.fetchRoomMeta(f.roomId, controller.signal);
+    } catch (e) {
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async function refreshFavLiveStatus(force) {
+    if (favLiveLoading || state.route !== 'favorites' || document.hidden) return;
     var now = Date.now();
     var todo = loadFavs().filter(function (f) {
-      var entry = state.favLive[f.platform + ':' + f.roomId];
-      return force || !entry || now - entry.at > FAV_LIVE_TTL;
+      var entry = state.favLive[favKey(f)];
+      return force || !entry || now - entry.at >= (entry.live === null ? 30000 : FAV_LIVE_TTL);
     });
     if (!todo.length) return;
     favLiveLoading = true;
-    var refreshBtn = $('refreshFavBtn');
-    if (refreshBtn) refreshBtn.disabled = true;
-    var metas = {};
-    var cursor = 0, running = 0;
-    var finish = function () {
-      favLiveLoading = false;
-      if (refreshBtn) refreshBtn.disabled = false;
-      var favs = loadFavs();
-      var changed = false;
-      favs.forEach(function (f, i) {
-        var meta = metas[f.platform + ':' + f.roomId];
-        if (!meta) return;
-        var next = Object.assign({}, f, {
-          title: meta.title || f.title,
-          anchor: meta.anchor || f.anchor,
-          area: meta.area || f.area,
-          avatar: normalizeCover(f.avatar) || normalizeCover(meta.avatar),
-          cover: normalizeCover(meta.cover) || normalizeCover(f.cover),
-          online: (meta.online != null && meta.online !== '') ? meta.online : f.online
-        });
-        if (JSON.stringify(next) !== JSON.stringify(f)) { favs[i] = next; changed = true; }
-      });
-      if (changed) saveFavs(favs);
-      renderFavPreview(favs);
-      renderFavList(favs);
-    };
-    var pump = function () {
-      if (cursor >= todo.length && running === 0) return finish();
-      while (running < 3 && cursor < todo.length) {
-        var f = todo[cursor++];
-        running++;
-        (function (fav) {
-          var key = fav.platform + ':' + fav.roomId;
-          var adapter = window.PlatformAdapter.get(fav.platform);
-          Promise.resolve().then(function () {
-            if (!adapter || typeof adapter.fetchRoomMeta !== 'function') throw new Error('unsupported');
-            return adapter.fetchRoomMeta(fav.roomId);
-          }).then(function (meta) {
-            metas[key] = meta || null;
-            var live = meta && typeof meta.isLive === 'boolean' ? meta.isLive : null;
-            state.favLive[key] = { live: live, at: Date.now() };
-          }, function () {
-            state.favLive[key] = { live: null, at: Date.now() };
-          }).then(function () {
-            running--;
-            pump();
-          });
-        })(f);
+    todo.forEach(function (f) {
+      var key = favKey(f);
+      if (favLiveOf(f) === null) {
+        delete state.favLive[key];
+        updateFavRow(key);
       }
-    };
-    pump();
-  }
-
-  function renderFavPreview(favs) {
-    if (!homeFavPreview) return;
-    homeFavPreview.innerHTML = '';
-    if (!favs.length) {
-      homeFavPreview.hidden = true;
-      return;
-    }
-    homeFavPreview.hidden = false;
-    var frag = document.createDocumentFragment();
-    sortFavsByLive(favs).slice(0, 20).forEach(function (raw) {
-      var f = resolveFavMeta(raw);
-      var live = favLiveOf(raw);
-      var btn = createEl('button', 'fav-avatar-chip' + (live === true ? ' is-live' : (live === false ? ' is-offline' : '')));
-      btn.type = 'button';
-      btn.title = (f.anchor || f.title || ('直播间 ' + f.roomId)) + ' · ' + platformName(f.platform);
-      var ring = createEl('span', 'fav-avatar-ring');
-      fillAvatarCircle(ring, f);
-      btn.appendChild(ring);
-      btn.appendChild(createEl('span', 'fav-avatar-name', f.anchor || f.title || ('房间 ' + f.roomId)));
-      btn.addEventListener('click', function () { playRoom(f.platform, f.roomId, false, f); });
-      frag.appendChild(btn);
     });
-    homeFavPreview.appendChild(frag);
+    syncFavFilter();
+    var metas = {};
+    // 逐个更新标签，整批完成后只排一次序，避免用户点击时卡片不断移动。
+    async function worker() {
+      while (todo.length && state.route === 'favorites' && !document.hidden) {
+        var f = todo.shift();
+        var key = favKey(f);
+        if (!favRows.has(key)) continue;
+        var meta = await fetchFavMeta(f);
+        var live = meta && typeof meta.isLive === 'boolean' ? meta.isLive : null;
+        metas[key] = meta;
+        state.favLive[key] = { live: live, at: Date.now(), online: meta && meta.online };
+        updateFavRow(key);
+        syncFavFilter();
+      }
+    }
+    try {
+      await Promise.all([worker(), worker(), worker()]);
+    } finally {
+      favLiveLoading = false;
+      syncFavFilter();
+    }
+    // 重新读取，保留查询期间用户删除或从其他设备同步的收藏。
+    var favs = loadFavs();
+    var changed = false;
+    favs.forEach(function (f, i) {
+      var meta = metas[favKey(f)];
+      if (!meta) return;
+      var next = Object.assign({}, f, {
+        title: meta.title || f.title,
+        anchor: meta.anchor || f.anchor,
+        area: meta.area || f.area,
+        avatar: normalizeCover(f.avatar) || normalizeCover(meta.avatar),
+        cover: normalizeCover(meta.cover) || normalizeCover(f.cover)
+      });
+      if (JSON.stringify(next) !== JSON.stringify(f)) { favs[i] = next; changed = true; }
+    });
+    if (changed) saveFavs(favs);
+    if (state.route === 'favorites') {
+      // 仅人气变化时保留现有卡片，避免重载封面和打断键盘导航。
+      var order = Array.from(favRows.keys());
+      if (changed || order.length !== favs.length ||
+          sortFavsByLive(favs).some(function (f, i) { return order[i] !== favKey(f); })) {
+        renderFavList(favs);
+      }
+      if (favs.some(function (f) { return !state.favLive[favKey(f)]; })) refreshFavLiveStatus(false);
+    }
   }
 
   function renderFavList(favs) {
-    if (!favList) return;
+    if (!favList || !homeFavPreview) return;
+    var active = document.activeElement;
+    var focused = active && active.closest('[data-fav-key]');
+    var focusKey = focused && focused.dataset.favKey;
+    var scrollLeft = homeFavPreview.scrollLeft;
+    favRows.clear();
     favList.innerHTML = '';
+    homeFavPreview.innerHTML = '';
     if (!favs.length) {
       showEmptyState(
         favList,
         '还没有收藏',
-        '在首页或播放页点击星标，把常看的主播收进来。',
-        '去首页看看',
+        '在发现页或播放页点击星标，把常看的主播收进来。',
+        '去发现页看看',
         function () { navigate('home'); }
       );
-      return;
     }
-    var frag = document.createDocumentFragment();
-    syncFavLiveCount(favs);
     sortFavsByLive(favs).forEach(function (raw) {
-      var f = resolveFavMeta(raw);
-      frag.appendChild(makeLiveCard({
-        platform: f.platform,
-        roomId: f.roomId,
-        title: f.title || ('直播间 ' + f.roomId),
-        anchor: f.anchor || '',
-        area: f.area || '',
-        avatar: f.avatar || '',
-        online: f.online,
-        cover: f.cover || ''
-      }, { platform: f.platform, showAvatar: true, liveStatus: favLiveOf(raw) }));
+      var f = Object.assign({}, resolveFavMeta(raw));
+      var key = favKey(f);
+      var btn = createEl('button', 'fav-avatar-chip');
+      btn.type = 'button';
+      btn.dataset.favKey = key;
+      btn.title = (f.anchor || f.title || ('直播间 ' + f.roomId)) + ' · ' + platformName(f.platform);
+      var ring = createEl('span', 'fav-avatar-ring');
+      fillAvatarCircle(ring, f);
+      btn.appendChild(ring);
+      btn.appendChild(createEl('span', 'live-state-chip'));
+      btn.appendChild(createEl('span', 'fav-avatar-name', f.anchor || f.title || ('房间 ' + f.roomId)));
+      btn.addEventListener('click', function () { playRoom(f.platform, f.roomId, false, f); });
+      var card = makeLiveCard(f, { showAvatar: true, favorite: true });
+      card.dataset.favKey = key;
+      favRows.set(key, { card: card, avatar: btn, room: f });
+      updateFavRow(key);
+      homeFavPreview.appendChild(btn);
+      favList.appendChild(card);
     });
-    favList.appendChild(frag);
+    syncFavFilter();
+    homeFavPreview.scrollLeft = scrollLeft;
+    var row = favRows.get(focusKey);
+    if (row) {
+      var next = focused.classList.contains('fav-avatar-chip') ? row.avatar : row.card;
+      if (active !== focused) next = row.card.querySelector('.live-card-fav');
+      if (next) next.focus({ preventScroll: true });
+    }
   }
 
   function updateFavoriteButtons(favs) {
@@ -1329,15 +1384,17 @@
       badge.textContent = String(favs.length);
       badge.hidden = favs.length === 0;
     }
-    syncFavLiveCount(favs);
 
+    var keys = new Set(favs.map(favKey));
     $$('.live-card').forEach(function (card) {
       var btn = card.querySelector('.live-card-fav');
-      if (btn) syncCardFavButton(btn, card.dataset.platform, card.dataset.roomId);
+      if (btn) syncCardFavButton(btn, keys.has(favKey(card.dataset)));
     });
 
-    renderFavPreview(favs);
-    renderFavList(favs);
+    if (state.route === 'favorites') {
+      renderFavList(favs);
+      refreshFavLiveStatus(false);
+    }
     updateFavoriteButtons(favs);
   }
 
@@ -1454,21 +1511,15 @@
     fillCardMedia(media, room);
 
     var top = createEl('div', 'live-card-top');
-    top.appendChild(createPlatformPill(platform));
-    if (opts.liveStatus === true) {
-      var liveChip = createEl('span', 'live-state-chip is-live');
-      liveChip.appendChild(createEl('i', 'live-dot'));
-      liveChip.appendChild(document.createTextNode('直播中'));
-      top.appendChild(liveChip);
-    } else if (opts.liveStatus === false) {
-      card.classList.add('is-offline');
-      top.appendChild(createEl('span', 'live-state-chip', '未开播'));
+    if (!opts.favorite) top.appendChild(createPlatformPill(platform));
+    if (opts.favorite || typeof opts.liveStatus === 'boolean') {
+      top.appendChild(createEl('span', 'live-state-chip'));
     }
     media.appendChild(top);
 
     var bottom = createEl('div', 'live-card-bottom');
-    var onlineText = formatOnline(room.online);
-    if (onlineText) bottom.appendChild(createEl('span', 'online-pill', onlineText));
+    var onlineText = opts.liveStatus === false ? '' : formatOnline(room.online);
+    if (opts.favorite || onlineText) bottom.appendChild(createEl('span', 'online-pill', onlineText));
     var areaTag = String(room.area || '').split(' · ').pop();
     if (areaTag) bottom.appendChild(createEl('span', 'live-card-area-tag', areaTag));
     media.appendChild(bottom);
@@ -1476,7 +1527,7 @@
     var fav = createEl('button', 'live-card-fav');
     fav.type = 'button';
     fav.appendChild(icon('i-star'));
-    syncCardFavButton(fav, platform, roomId);
+    syncCardFavButton(fav, opts.favorite || isFav(platform, roomId));
     fav.addEventListener('click', function (e) {
       e.preventDefault();
       e.stopPropagation();
@@ -1490,6 +1541,7 @@
     play.appendChild(circle);
     media.appendChild(play);
     card.appendChild(media);
+    if (typeof opts.liveStatus === 'boolean') syncLiveLabel(card, opts.liveStatus);
 
     var showAvatar = !!(opts.showAvatar || normalizeCover(room.avatar));
     var body = createEl('div', 'live-card-body' + (showAvatar ? ' has-avatar' : ''));
@@ -1501,8 +1553,8 @@
     var copy = showAvatar ? createEl('div', 'live-card-copy') : body;
     copy.appendChild(createEl('h3', 'live-card-title', room.title || ('直播间 ' + roomId)));
     var meta = createEl('div', 'live-card-meta');
-    if (room.anchor) meta.appendChild(createEl('span', 'live-card-anchor', room.anchor));
-    if (!meta.children.length) meta.appendChild(createEl('span', 'live-card-anchor', '房间 ' + roomId));
+    if (opts.favorite) meta.appendChild(createPlatformPill(platform));
+    meta.appendChild(createEl('span', 'live-card-anchor', room.anchor || ('房间 ' + roomId)));
     copy.appendChild(meta);
     if (showAvatar) body.appendChild(copy);
     card.appendChild(body);
@@ -1710,7 +1762,6 @@
     syncChrome();
     if (name === 'favorites') {
       syncFavUI();
-      refreshFavLiveStatus(false);
     }
     if (name === 'history') {
       renderRecent();
@@ -6003,6 +6054,18 @@
       });
     }
 
+    $('favLiveOnly').addEventListener('click', function () {
+      favLiveOnly = !favLiveOnly;
+      syncFavFilter();
+    });
+    $('showAllFavs').addEventListener('click', function () {
+      favLiveOnly = false;
+      syncFavFilter();
+      $('favLiveOnly').focus();
+    });
+    function checkFavStatus() { refreshFavLiveStatus(false); }
+    document.addEventListener('visibilitychange', checkFavStatus);
+    setInterval(checkFavStatus, 30000);
     var refreshFavBtn = $('refreshFavBtn');
     if (refreshFavBtn) refreshFavBtn.addEventListener('click', function () { refreshFavLiveStatus(true); });
     var closeRoomBtn = $('closeRoomBtn');

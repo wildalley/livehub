@@ -415,3 +415,87 @@ test('付费留言跑一遍跑马灯后只留在醒目留言列表，到期顺�
   assert.equal(scLayer.children.length, 0);
   assert.equal(scList.children[0].className, 'hint');
 });
+
+test('favorites update before the slowest room, filter both views and retry unavailable status', async () => {
+  const favs = ['1', '2', '3', '4'].map(roomId => ({ platform: 'huya', roomId, online: 9999 }));
+  const controls = {};
+  const key = f => f.platform + ':' + f.roomId;
+  function node() {
+    const children = {};
+    return {
+      classList: { toggle() {} }, setAttribute(k, v) { this[k] = v; },
+      querySelector(k) { return children[k] ||= {}; }
+    };
+  }
+  let finish, now = 1000;
+  const calls = [];
+  const adapter = {
+    async fetchRoomMeta(id) {
+      calls.push(id);
+      if (id === '1') return new Promise(resolve => { finish = resolve; });
+      if (id === '2') throw new Error('network');
+      return { isLive: id === '3', online: 123 };
+    }
+  };
+  const ctx = {
+    AbortController, setTimeout, clearTimeout, Date: { now: () => now },
+    state: { route: 'favorites', favLive: {} }, document: { hidden: false },
+    window: { PlatformAdapter: { get: () => adapter } },
+    homeFavPreview: {}, $: id => controls[id] ||= node(),
+    setMetric(id, text) { ctx.$(id).textContent = text; },
+    favKey: key, loadFavs: () => favs.slice(), saveFavs() {}, renderFavList() {},
+    formatOnline: String, normalizeCover: value => value || ''
+  };
+  const src = app.slice(app.indexOf('  var FAV_LIVE_TTL'), app.indexOf('  function renderFavList('));
+  require('node:vm').runInNewContext(src, ctx);
+  for (const f of favs) {
+    ctx.favRows.set(key(f), { card: node(), avatar: node(), room: { ...f } });
+    ctx.updateFavRow(key(f));
+  }
+  const row = id => ctx.favRows.get('huya:' + id);
+  const label = el => el.querySelector('.live-state-chip').textContent;
+  const refresh = ctx.refreshFavLiveStatus(false);
+  assert.equal(calls.length, 3);
+  assert.equal(label(row(1).card), '查询中');
+  assert.equal(row(1).room.online, '');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(label(row(3).card), '直播中');
+  assert.equal(label(row(3).avatar), '直播中');
+  assert.equal(row(3).room.online, 123);
+  assert.equal(label(row(2).card), '状态未知');
+  assert.equal(label(row(4).card), '未开播');
+  assert.equal(row(4).card.querySelector('.online-pill').hidden, true);
+  assert.equal(controls.refreshFavBtn.disabled, true);
+  ctx.favLiveOnly = true;
+  ctx.syncFavFilter();
+  assert.equal(row(3).card.hidden, false);
+  assert.equal(row(4).avatar.hidden, true);
+  assert.equal(row(2).card.hidden, true);
+  finish({ isLive: true });
+  await refresh;
+  assert.equal(row(1).card.hidden, false);
+  assert.equal(controls.refreshFavBtn.disabled, false);
+  assert.deepEqual(ctx.sortFavsByLive(favs).map(f => f.roomId), ['1', '3', '2', '4']);
+  assert.match(controls.favCount.textContent, /2 个在播 · 1 个未知/);
+  calls.length = 0;
+  await ctx.refreshFavLiveStatus(false);
+  assert.equal(calls.length, 0);
+  now += 30000;
+  await ctx.refreshFavLiveStatus(false);
+  assert.deepEqual(calls, ['2']);
+  ctx.document.hidden = true;
+  await ctx.refreshFavLiveStatus(true);
+  assert.deepEqual(calls, ['2']);
+
+  // 让定时器立即到期，模拟平台一直不返回。
+  ctx.setTimeout = fn => setTimeout(fn, 0);
+  adapter.fetchRoomMeta = (_id, signal) => new Promise((_, reject) => {
+    signal.addEventListener('abort', () => reject(signal.reason));
+  });
+  ctx.document.hidden = false;
+  await ctx.refreshFavLiveStatus(true);
+  assert.equal(controls.refreshFavBtn.disabled, false);
+  assert.equal(label(row(3).card), '状态未知');
+  assert.equal(controls.favLiveEmpty.hidden, false);
+  assert.match(controls.favLiveEmptyText.textContent, /状态未知/);
+});
