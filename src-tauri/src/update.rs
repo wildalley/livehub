@@ -2,7 +2,8 @@
 //!
 //! - Windows 安装包 / macOS .app：tauri-plugin-updater 读取发布里的 latest.json，校验签名后
 //!   下载安装（Windows 运行安装程序并退出，macOS 替换 .app 后重启）；
-//! - 其他平台（Linux 裸二进制、Android）：查询 GitHub 最新发布，只提示新版并给出下载页。
+//! - Android：按构建类型下载并校验 APK，页面收到 ready 后通过原生桥唤起系统安装器；
+//! - Linux 裸二进制：查询 GitHub 最新发布，只提示新版并给出下载页。
 //!
 //! 只在页面点击“检查更新”时联网。
 //! - `GET  /app/update/check`
@@ -23,6 +24,9 @@ use tauri::AppHandle;
 
 use crate::server::json_response;
 
+#[cfg(any(test, target_os = "android"))]
+mod android;
+
 pub const RELEASES_PAGE: &str = "https://github.com/wildalley/livehub/releases/latest";
 #[cfg(not(any(target_os = "windows", target_os = "macos")))]
 const LATEST_API: &str = "https://api.github.com/repos/wildalley/livehub/releases/latest";
@@ -42,6 +46,8 @@ pub struct Updates {
     progress: Arc<Mutex<Progress>>,
     #[cfg(any(target_os = "windows", target_os = "macos"))]
     pending: Arc<Mutex<Option<tauri_plugin_updater::Update>>>,
+    #[cfg(target_os = "android")]
+    pending: Arc<Mutex<Option<android::Apk>>>,
 }
 
 #[cfg(any(test, not(any(target_os = "windows", target_os = "macos"))))]
@@ -79,7 +85,7 @@ impl Updates {
                 phase: "idle",
                 ..Progress::default()
             })),
-            #[cfg(any(target_os = "windows", target_os = "macos"))]
+            #[cfg(any(target_os = "windows", target_os = "macos", target_os = "android"))]
             pending: Arc::new(Mutex::new(None)),
         }
     }
@@ -135,14 +141,28 @@ impl Updates {
             serde_json::from_slice(&bytes).map_err(|e| format!("检查更新失败：{e}"))?;
         let tag = release["tag_name"].as_str().unwrap_or_default();
         let version = tag.trim_start_matches(['v', 'V']).to_string();
+        let available = is_newer(tag, &current);
+        #[cfg(target_os = "android")]
+        {
+            let mut pending = self.pending.lock().unwrap();
+            let mut progress = self.progress.lock().unwrap();
+            if progress.phase == "downloading" {
+                return Err("更新正在进行".into());
+            }
+            *pending = None;
+            *progress = Progress { phase: "idle", ..Progress::default() };
+            if available {
+                *pending = Some(android::Apk::from_release(&release, cfg!(feature = "tv"))?);
+            }
+        }
         Ok(json!({
             "ok": true,
             "current": current,
-            "available": is_newer(tag, &current),
+            "available": available,
             "version": version,
             "notes": release["body"].as_str().unwrap_or_default(),
             "date": release["published_at"].as_str(),
-            "canInstall": false,
+            "canInstall": cfg!(target_os = "android"),
             "url": release["html_url"].as_str().unwrap_or(RELEASES_PAGE),
         }))
     }
@@ -196,7 +216,39 @@ impl Updates {
         Ok(())
     }
 
-    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    #[cfg(target_os = "android")]
+    fn install(&self) -> Result<(), String> {
+        use tauri::Manager;
+        let cache = self.app.path().app_cache_dir().map_err(|e| e.to_string())?;
+        let pending = self.pending.lock().unwrap();
+        let apk = pending.clone().ok_or("请先检查更新")?;
+        {
+            let mut progress = self.progress.lock().unwrap();
+            if progress.phase == "downloading" {
+                return Err("更新正在进行".into());
+            }
+            *progress = Progress {
+                phase: "downloading",
+                total: Some(apk.size),
+                ..Progress::default()
+            };
+        }
+        let progress = self.progress.clone();
+        tauri::async_runtime::spawn(async move {
+            let result = apk.download(&cache, &progress).await;
+            let mut p = progress.lock().unwrap();
+            match result {
+                Ok(()) => p.phase = "ready",
+                Err(err) => {
+                    p.phase = "error";
+                    p.error = Some(format!("更新下载失败：{err}"));
+                }
+            }
+        });
+        Ok(())
+    }
+
+    #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "android")))]
     fn install(&self) -> Result<(), String> {
         Err(format!("本平台不支持应用内更新，请前往 {RELEASES_PAGE} 下载"))
     }
@@ -206,7 +258,7 @@ impl Updates {
         json!({
             "ok": true,
             "current": current_version(&self.app),
-            "canInstall": cfg!(any(target_os = "windows", target_os = "macos")),
+            "canInstall": cfg!(any(target_os = "windows", target_os = "macos", target_os = "android")),
             "phase": p.phase,
             "downloaded": p.downloaded,
             "total": p.total,

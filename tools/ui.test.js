@@ -499,3 +499,64 @@ test('favorites update before the slowest room, filter both views and retry unav
   assert.equal(controls.favLiveEmpty.hidden, false);
   assert.match(controls.favLiveEmptyText.textContent, /状态未知/);
 });
+
+function updatePage(isAndroid) {
+  const elements = {};
+  const requests = [];
+  const commands = [];
+  const replies = [];
+  const ctx = {
+    isAndroid, window: { LiveHubFullscreen: isAndroid ? {} : null },
+    $: id => elements[id] ||= { hidden: true, style: {} },
+    androidPost: data => { commands.push(data.action); return true; },
+    setTimeout() {}, clearTimeout() {},
+    fetch: async (url, opts) => {
+      requests.push([url, opts.method || 'GET']);
+      const reply = replies.shift();
+      return { ok: !!reply.phase || !reply.error, text: async () => JSON.stringify(reply) };
+    }
+  };
+  require('node:vm').runInNewContext(
+    app.slice(app.indexOf('  var REPO_URL ='), app.indexOf('  function initAboutAndShaders()')), ctx);
+  async function run(method, reply) {
+    replies.push(reply);
+    ctx[method]();
+    await new Promise(resolve => setImmediate(resolve));
+  }
+  return { ctx, elements, requests, commands, run };
+}
+
+test('Android downloads once and opens the installer once, with manual retry after cancellation', async () => {
+  const { ctx, elements, requests, commands, run } = updatePage(true);
+  await run('checkForUpdates', { available: true, version: '1.0.0', current: '0.9.0', canInstall: true });
+  assert.equal(elements.updateInstallBtn.hidden, false);
+  assert.equal(elements.updateOpenBtn.hidden, true);
+  await run('installUpdate', { phase: 'downloading', downloaded: 5, total: 10 });
+  assert.equal(elements.updateProgressText.textContent, '50%');
+  assert.equal(elements.updateCheckBtn.disabled, true);
+  assert.deepEqual(commands, []);
+  await run('refreshUpdateStatus', { phase: 'ready' });
+  await run('refreshUpdateStatus', { phase: 'ready' });
+  assert.deepEqual(commands, ['installUpdate']);
+  assert.equal(elements.updateInstallBtn.disabled, false);
+  ctx.installUpdate();
+  assert.deepEqual(commands, ['installUpdate', 'installUpdate']);
+  assert.deepEqual(requests.filter(r => r[1] === 'POST'), [['/app/update/install', 'POST']]);
+});
+
+test('Android update failures stay in the app and leave retry available', async () => {
+  const { elements, commands, run } = updatePage(true);
+  await run('checkForUpdates', { available: true, canInstall: true });
+  await run('installUpdate', { phase: 'downloading' });
+  await run('refreshUpdateStatus', { phase: 'error', error: '安装包校验失败' });
+  assert.deepEqual(commands, []);
+  assert.equal(elements.updateInstallBtn.disabled, false);
+  assert.match(elements.updateInfo.textContent, /校验失败/);
+  await run('checkForUpdates', { error: '未提供电视包' });
+  assert.equal(elements.updateOpenBtn.hidden, true);
+  assert.equal(elements.updateInstallBtn.hidden, true);
+  assert.match(elements.updateInfo.textContent, /未提供电视包/);
+  const desktop = updatePage(false);
+  await desktop.run('checkForUpdates', { available: true, canInstall: false });
+  assert.equal(desktop.elements.updateOpenBtn.hidden, false);
+});

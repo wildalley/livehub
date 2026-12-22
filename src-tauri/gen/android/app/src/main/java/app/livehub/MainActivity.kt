@@ -2,19 +2,26 @@ package app.livehub
 
 import android.Manifest
 import android.app.PictureInPictureParams
+import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.util.Rational
 import android.webkit.WebView
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import androidx.core.content.pm.PackageInfoCompat
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -22,6 +29,10 @@ import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
+import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 class MainActivity : TauriActivity() {
@@ -88,6 +99,58 @@ class MainActivity : TauriActivity() {
     if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) ==
       PackageManager.PERMISSION_GRANTED) return
     ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 41)
+  }
+
+  private fun updateMessage(text: String) {
+    dispatch("livehub-update", JSONObject().put("message", text))
+  }
+
+  private val installPermission = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
+      updateMessage("尚未允许 LiveHub 安装应用。可再次点击安装并授权。")
+    } else {
+      installUpdate()
+    }
+  }
+
+  // 只接受 Rust 更新器写入私有缓存的固定文件，页面不能指定地址或安装包路径。
+  @Suppress("DEPRECATION")
+  private fun verifyUpdate(apk: File) {
+    val flags = if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES
+      else PackageManager.GET_SIGNATURES
+    fun signers(info: PackageInfo) = if (Build.VERSION.SDK_INT >= 28)
+      info.signingInfo?.apkContentsSigners?.toSet() else info.signatures?.toSet()
+    val installed = packageManager.getPackageInfo(packageName, flags)
+    val update = packageManager.getPackageArchiveInfo(apk.absolutePath, flags)
+      ?: error("无法读取更新包，请重新检查更新并下载。")
+    check(update.packageName == packageName &&
+      PackageInfoCompat.getLongVersionCode(update) > PackageInfoCompat.getLongVersionCode(installed)) {
+      "更新包与当前应用不匹配或版本过低。"
+    }
+    val installedSigners = signers(installed)
+    check(!installedSigners.isNullOrEmpty() && installedSigners == signers(update)) { "安装包签名与当前应用不一致。" }
+  }
+
+  private fun installUpdate() {
+    lifecycleScope.launch {
+      try {
+        val apk = File(cacheDir, "livehub-update.apk")
+        withContext(Dispatchers.IO) { verifyUpdate(apk) }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
+          updateMessage("请在系统设置中允许 LiveHub 安装应用，然后返回继续安装。")
+          installPermission.launch(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
+          return@launch
+        }
+        val uri = FileProvider.getUriForFile(this@MainActivity, "$packageName.fileprovider", apk)
+        startActivity(Intent(Intent.ACTION_VIEW).apply {
+          setDataAndType(uri, "application/vnd.android.package-archive")
+          addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        })
+        updateMessage("请在系统安装器中确认更新。如已取消，可再次点击安装。")
+      } catch (e: Exception) {
+        updateMessage("无法安装更新：" + (e.message ?: "请检查系统安装权限。"))
+      }
+    }
   }
 
   /** 离开应用：开着后台播放且正在播放时转为纯音频并启动前台服务，否则照旧停止原生播放。 */
@@ -172,6 +235,7 @@ class MainActivity : TauriActivity() {
           when (data.optString("action")) {
             "chatStart", "chatStop" -> chat?.command(data)
             "scanQr" -> startScan()
+            "installUpdate" -> installUpdate()
             "appState" -> applyAppState(data)
             "enterPip" -> enterPip()
             "requestNotify" -> requestNotifyPermission()

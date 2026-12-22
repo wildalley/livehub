@@ -2,7 +2,7 @@
 
 支持 **B 站、斗鱼、虎牙和抖音** 的跨平台直播播放器，提供选台、搜索、多线路回退与实时弹幕。Android 默认使用 Media3 与 OpenGL ES 3，Linux、Windows、macOS 桌面版把 libmpv 画面内嵌在主窗口里，浏览器使用网页播放。
 
-[查看 v0.9.0 更新记录](CHANGELOG.md) · [Android 播放与画质](#android-播放与画质) · [弹幕与付费留言](#弹幕与付费留言)
+[查看 v0.10.0 更新记录](CHANGELOG.md) · [Android 播放与画质](#android-播放与画质) · [弹幕与付费留言](#弹幕与付费留言)
 
 > GitHub 仓库：https://github.com/wildalley/livehub
 
@@ -51,7 +51,7 @@
 
 > 提示：桌面应用在 设置 → 播放 → 画质增强文件 里一键下载 FSRCNNX 超分与 Anime4K 动画着色器（补帧无需文件）；Node 版解压后在目录内执行一次 `npm run shaders` 下载到 `tools/shaders/`。
 >
-> 设置 → 关于 可以检查更新：Windows 安装包与 macOS 应用在应用内下载安装，其他版本给出下载页。
+> 在「设置 → 关于」中点击「检查更新」。Android 手机和电视会分别下载对应的 APK，校验后由系统提示确认安装。首次更新时，请按系统提示允许 LiveHub 安装应用，返回后继续安装。取消后可点击「安装更新」重试。Windows 安装版与 macOS 应用支持应用内下载安装，Linux 版提供下载页。
 
 ## 从源码快速开始
 

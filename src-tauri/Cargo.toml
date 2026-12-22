@@ -1,6 +1,6 @@
 [package]
 name = "livehub"
-version = "0.9.0"
+version = "0.10.0"
 description = "LiveHub：多平台直播聚合（Tauri 2 外壳 + 内置 libmpv 原生播放）"
 license = "MIT"
 edition = "2021"
@@ -22,7 +22,7 @@ tauri-build = { version = "2", features = [] }
 tauri = { version = "2", features = ["macos-private-api"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time", "fs", "io-util"] }
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "query", "json", "ws"] }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream"] }
 tokio-tungstenite = { version = "0.29", features = ["rustls-tls-webpki-roots"] }
@@ -41,7 +41,7 @@ getrandom = "0.2"
 [target.'cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))'.dependencies]
 livehub-player = { path = "../native/livehub-player" }
 
-# 应用内更新：Windows 安装包与 macOS .app（Linux 裸二进制 / Android 只提示新版并给下载链接）
+# Windows 安装包与 macOS .app 使用 Tauri 更新插件，Android 由系统安装器接手 APK。
 [target.'cfg(any(target_os = "windows", target_os = "macos"))'.dependencies]
 tauri-plugin-updater = "2"
 

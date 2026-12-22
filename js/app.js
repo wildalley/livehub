@@ -751,7 +751,7 @@
 
   /* ---------- 设置 → 关于：版本与应用内更新（接口在本页同源 /app/update/*） ---------- */
   var REPO_URL = 'https://github.com/wildalley/livehub';
-  var updateState = { info: null, timer: 0, available: null };
+  var updateState = { info: null, timer: 0, ready: false, launchWhenReady: false, retries: 0 };
 
   function appRequest(path, options) {
     return fetch(path, Object.assign({ cache: 'no-store' }, options || {})).then(function (res) {
@@ -779,6 +779,13 @@
     if (info) info.textContent = text;
   }
 
+  function launchAndroidInstaller() {
+    setUpdateInfo('下载完成，正在验证安装包…');
+    if (!androidPost({ action: 'installUpdate' })) {
+      setUpdateInfo('无法启动系统安装器，请检查 Android System WebView 是否可用。');
+    }
+  }
+
   function renderUpdateProgress(st) {
     var box = $('updateProgress');
     var fill = $('updateProgressFill');
@@ -794,15 +801,32 @@
         : (phase === 'installing' ? '安装中' : '重启中');
     }
     var install = $('updateInstallBtn');
-    if (install) install.disabled = busy;
+    if (install) {
+      install.disabled = busy;
+      if (phase === 'ready') {
+        install.hidden = false;
+        install.textContent = '安装更新';
+      }
+    }
     var check = $('updateCheckBtn');
     if (check) check.disabled = busy;
     if (phase === 'installing') setUpdateInfo('下载完成，正在安装。安装完成后 LiveHub 会自动重新打开。');
-    if (phase === 'error') setUpdateInfo(st.error || '更新失败');
+    if (phase === 'ready') {
+      var launch = updateState.launchWhenReady;
+      updateState.launchWhenReady = false;
+      if (!updateState.ready) setUpdateInfo('安装包已下载，可继续安装。');
+      updateState.ready = true;
+      if (launch) launchAndroidInstaller();
+    }
+    if (phase === 'error') {
+      updateState.launchWhenReady = false;
+      setUpdateInfo(st.error || '更新失败');
+    }
   }
 
   function refreshUpdateStatus() {
     return appRequest('/app/update/status').then(function (st) {
+      updateState.retries = 0;
       var ver = $('aboutVersion');
       if (ver) ver.textContent = '版本 ' + st.current;
       renderUpdateProgress(st);
@@ -812,6 +836,15 @@
       }
       return st;
     }).catch(function (e) {
+      if (updateState.launchWhenReady) {
+        clearTimeout(updateState.timer);
+        if (++updateState.retries <= 3) {
+          updateState.timer = setTimeout(refreshUpdateStatus, 1500);
+        } else {
+          renderUpdateProgress({ phase: 'error', error: '无法查询下载进度，请重新打开关于页面。' });
+        }
+        return null;
+      }
       // 网页版（Node 服务）没有更新接口
       if (e.status === 404) {
         var btn = $('updateCheckBtn');
@@ -824,15 +857,24 @@
 
   function checkForUpdates() {
     var btn = $('updateCheckBtn');
+    var install = $('updateInstallBtn');
+    var open = $('updateOpenBtn');
+    var notesBox = $('updateNotesBox');
+    updateState.info = null;
+    updateState.ready = false;
+    if (install) { install.hidden = true; install.textContent = '下载并安装'; }
+    if (open) open.hidden = true;
+    if (notesBox) notesBox.hidden = true;
     if (btn) btn.disabled = true;
     setUpdateInfo('正在检查更新…');
     appRequest('/app/update/check').then(function (info) {
       updateState.info = info;
-      var install = $('updateInstallBtn');
-      var open = $('updateOpenBtn');
-      var notesBox = $('updateNotesBox');
       var notes = $('updateNotes');
       if (info.available) {
+        if (isAndroid && (!info.canInstall || !window.LiveHubFullscreen)) {
+          setUpdateInfo('发现新版本 ' + info.version + '，当前环境无法启动应用内安装。');
+          return;
+        }
         setUpdateInfo('发现新版本 ' + info.version + '（当前 ' + info.current + '）' +
           (info.canInstall ? '' : '\n本平台需手动下载安装包更新。'));
         if (install) install.hidden = !info.canInstall;
@@ -841,34 +883,38 @@
         if (notesBox) { notesBox.hidden = false; notesBox.open = true; }
       } else {
         setUpdateInfo('已是最新版本（' + info.current + '）。');
-        if (install) install.hidden = true;
-        if (open) open.hidden = true;
-        if (notesBox) notesBox.hidden = true;
       }
     }).catch(function (e) {
-      setUpdateInfo('检查更新失败：' + e.message + '\n可以稍后重试，或前往项目主页下载。');
-      var open = $('updateOpenBtn');
-      if (open) open.hidden = false;
+      setUpdateInfo('检查更新失败：' + e.message + (isAndroid ? '' : '\n可以稍后重试，或前往项目主页下载。'));
+      if (open) open.hidden = isAndroid;
     }).finally(function () {
       if (btn) btn.disabled = false;
     });
   }
 
   function installUpdate() {
+    if (updateState.ready) return launchAndroidInstaller();
     var install = $('updateInstallBtn');
+    var check = $('updateCheckBtn');
     if (install) install.disabled = true;
+    if (check) check.disabled = true;
     setUpdateInfo('正在下载更新…');
     appRequest('/app/update/install', { method: 'POST' }).then(function (st) {
+      updateState.launchWhenReady = isAndroid;
       renderUpdateProgress(st);
       clearTimeout(updateState.timer);
       updateState.timer = setTimeout(refreshUpdateStatus, 500);
     }).catch(function (e) {
       if (install) install.disabled = false;
+      if (check) check.disabled = false;
       setUpdateInfo('无法开始更新：' + e.message);
     });
   }
 
   function initAboutAndShaders() {
+    window.addEventListener('livehub-update', function (event) {
+      if (event.detail && event.detail.message) setUpdateInfo(event.detail.message);
+    });
     var shaderSection = $('shaderSection');
     if (shaderSection) shaderSection.hidden = !state.native.embedded;
     var allBtn = $('shaderDownloadAllBtn');

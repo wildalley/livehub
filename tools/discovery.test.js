@@ -536,3 +536,35 @@ test('BiliAdapter.getRoomList reports a clear -352 reason when all endpoints are
     global.localStorage = oldStorage;
   }
 });
+
+test('Huya retries aj on the alternate search host when the CDN returns HTML', async t => {
+  const urls = [];
+  t.mock.method(global, 'fetch', async url => {
+    urls.push(new URL(url));
+    if (urls.length === 1) return new Response('<html>服务暂不可用</html>');
+    const data = { response: { 1: { docs: [
+      { room_id: 707, game_nick: 'AmazingJ', gameLiveOn: false }
+    ] } }, responseHeader: { status: 0 } };
+    return new Response('livehubHuyaSearch(' + JSON.stringify(data) + '\n);');
+  });
+  const { rooms } = await PlatformAdapter.get('huya').searchRooms(' aj ', { rows: 10, start: 5 });
+  assert.deepEqual(urls.map(url => url.host), ['search.cdn.huya.com', 'search.huya.com']);
+  for (const url of urls) {
+    assert.equal(url.searchParams.get('q'), 'aj');
+    assert.equal(url.searchParams.get('rows'), '10');
+    assert.equal(url.searchParams.get('start'), '5');
+  }
+  assert.equal(urls[1].searchParams.get('callback'), 'livehubHuyaSearch');
+  assert.equal(rooms[0].roomId, '707');
+  assert.equal(rooms[0].anchor, 'AmazingJ');
+});
+
+test('Huya accepts empty search results but rejects unexpected script responses', async t => {
+  const mock = t.mock.method(global, 'fetch', async () => new Response('{"response":{"1":{"docs":[]}}}'));
+  const huya = PlatformAdapter.get('huya');
+  assert.deepEqual(await huya.searchRooms('空结果'), { rooms: [] });
+  assert.equal(mock.mock.callCount(), 1);
+  mock.mock.mockImplementation(async () => new Response('other({"response":{}});'));
+  await assert.rejects(huya.searchRooms('aj'), /虎牙搜索失败/);
+  assert.equal(mock.mock.callCount(), 3);
+});

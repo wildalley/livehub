@@ -3440,6 +3440,30 @@ function huyaParseRoomList(payload) {
   return rooms;
 }
 
+// 搜索 CDN 偶尔返回非 JSON 内容。备用站点指定固定回调，只解析参数，不执行脚本。
+function huyaFetchSearch(params, fallback) {
+  var url = (fallback ? 'https://search.huya.com/' : 'https://search.cdn.huya.com/') +
+    params + (fallback ? '&callback=livehubHuyaSearch' : '');
+  var controller = typeof AbortController === 'function' ? new AbortController() : null;
+  var timer = controller && setTimeout(function () { controller.abort(); }, 8000);
+  return huyaFetchText(url, HUYA_PAGE_URL, 1, HUYA_API_USER_AGENT, controller && controller.signal)
+    .then(function (text) {
+      var body = text.trim();
+      var wrapped = /^livehubHuyaSearch\s*\(([\s\S]*)\)\s*;?$/.exec(body);
+      var data;
+      try { data = JSON.parse(wrapped ? wrapped[1] : body); } catch (e) {
+        throw new Error(!body ? '搜索接口返回空内容' : '搜索接口返回了无法识别的内容');
+      }
+      var results = data && (data.response || data.data);
+      var status = data && data.responseHeader && data.responseHeader.status;
+      if ((!results || typeof results !== 'object') && !Array.isArray(data && data.docs) ||
+          (status != null && Number(status) !== 0)) {
+        throw new Error('搜索接口未返回有效结果');
+      }
+      return { rooms: huyaParseSearch(data) };
+    }).finally(function () { clearTimeout(timer); });
+}
+
 function huyaParseSearch(payload) {
   var docs = [];
   huyaCollectDocs(payload && (payload.response || payload.data || payload), docs, 0);
@@ -3504,10 +3528,10 @@ var HuyaAdapter = {
     opts = opts || {};
     var rows = Math.max(1, parseInt(opts.rows, 10) || 20);
     var start = Math.max(0, parseInt(opts.start, 10) || 0);
-    var url = 'https://search.cdn.huya.com/?m=Search&do=getSearchContent&q=' +
+    var params = '?m=Search&do=getSearchContent&q=' +
       encodeURIComponent(keyword) + '&uid=0&v=4&typ=-5&livestate=0&rows=' + rows + '&start=' + start;
-    return fetchJsonViaProxy(url, 'https://www.huya.com/').then(function (j) {
-      return { rooms: huyaParseSearch(j) };
+    return huyaFetchSearch(params, false).catch(function () {
+      return huyaFetchSearch(params, true);
     }).catch(function (e) {
       throw new Error('虎牙搜索失败：' + describeFetchError(e));
     });
